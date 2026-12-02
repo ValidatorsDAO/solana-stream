@@ -93,38 +93,20 @@ export const runGeyser = async ({
     }
   }
 
-  const runHandler = (handler: () => void | Promise<void>) => {
-    try {
-      const result = handler()
-      if (result && typeof (result as Promise<void>).catch === 'function') {
-        ;(result as Promise<void>).catch((error) => {
-          console.warn('Update handler failed:', error)
-        })
-      }
-    } catch (error) {
-      console.warn('Update handler failed:', error)
-    }
-  }
-
   const processEvent = (event: ReconnectEvent) => {
     if (event.type === 'Disconnected') {
       const { partialBanks, replayFromSlot } = event
-      if (onDisconnected) {
-        runHandler(() => onDisconnected({ partialBanks, replayFromSlot }))
-      }
-      return
+      return onDisconnected?.({ partialBanks, replayFromSlot })
     }
     const data = event.update
     const updateSlot = getUpdateSlot(data)
     if (updateSlot !== null && updateSlot > lastSeenSlot) {
       lastSeenSlot = updateSlot
     }
-    processedUpdates += 1
-    lastProcessedAt = Date.now()
-    runHandler(() => onUpdate(data))
+    return onUpdate(data)
   }
 
-  // Take what is queued without a promise per event, wait only when the queue is empty,
+  // Synchronous handlers drain in a batch. Await asynchronous handlers in FIFO order,
   // and yield to the event loop every YIELD_EVERY events so the stream keeps being read.
   // About 4x the throughput of awaiting next() per event (bench/queue.bench.ts).
   const processEvents = async (): Promise<void> => {
@@ -132,11 +114,21 @@ export const runGeyser = async ({
     while (true) {
       const event = eventQueue.shift()
       if (event === undefined) {
+        if (eventQueue.closed) return
         sinceYield = 0
         await eventQueue.wait()
         continue
       }
-      processEvent(event)
+      try {
+        const pending = processEvent(event)
+        if (pending && typeof pending.then === 'function') await pending
+      } catch (error) {
+        console.warn('Update handler failed:', error)
+      }
+      if (logMetrics && event.type === 'Update') {
+        processedUpdates += 1
+        lastProcessedAt = Date.now()
+      }
       if (++sinceYield >= YIELD_EVERY) {
         sinceYield = 0
         await new Promise((resolve) => setImmediate(resolve))
@@ -146,8 +138,9 @@ export const runGeyser = async ({
 
   void processEvents()
 
+  let metricsTimer: ReturnType<typeof setInterval> | undefined
   if (logMetrics) {
-    setInterval(() => {
+    metricsTimer = setInterval(() => {
       const receivedDelta = receivedUpdates - lastMetricsReceived
       const processedDelta = processedUpdates - lastMetricsProcessed
       const droppedDelta = droppedUpdates - lastMetricsDropped
@@ -174,73 +167,91 @@ export const runGeyser = async ({
   const sleep = (ms: number) =>
     new Promise((resolve) => setTimeout(resolve, ms))
 
-  let retries = 0
-  while (retries <= maxRetries) {
-    let sawUpdates = false
-    try {
-      const client = createClient()
-      await client.connect()
-      const version = await client.getVersion()
-      console.log('version: ', version)
-      if (logSubscriptions) {
-        console.log('Sending subscription request...')
-      }
-      // The server replays only from the first request of a stream (Yellowstone gRPC 17),
-      // so the resume point goes into this one. The stream keeps track of it from here on.
-      const stream = await client.subscribeWithReconnect(
-        withResumeSlot(currentRequest, lastSeenSlot),
-      )
-
-      const streamClosed = new Promise<void>((_, reject) => {
-        stream.on('error', (error: any) => reject(error))
-        stream.on('end', () => reject(new Error('Stream ended')))
-        stream.on('close', () => reject(new Error('Stream closed')))
-      })
-
-      stream.on('data', (event: ReconnectEvent) => {
-        if (event.type === 'Disconnected') {
-          console.warn(
-            `Geyser connection dropped; reconnecting from slot ${event.replayFromSlot ?? 'tip'}, ${event.partialBanks.length} partial bank(s) to discard`,
-          )
-          if (!eventQueue.enqueueReserved(event)) {
-            console.error('Dropping a Disconnected event: the queue is full')
-          }
-          return
+  try {
+    let retries = 0
+    while (retries <= maxRetries) {
+      let sawUpdates = false
+      let overflow: Error | undefined
+      try {
+        const client = createClient()
+        await client.connect()
+        const version = await client.getVersion()
+        console.log('version: ', version)
+        if (logSubscriptions) {
+          console.log('Sending subscription request...')
         }
-        const update = event.update as any
-        if (update?.ping != undefined) {
-          writeRequest(stream, { ping: { id: 1 } }).catch((error) =>
-            console.warn('Ping response failed:', error),
-          )
-          return
-        }
-        if (update?.pong != undefined) {
-          return
-        }
-        sawUpdates = true
-        receivedUpdates += 1
-        lastReceivedAt = Date.now()
-        enqueueUpdate(event)
-      })
-
-      await streamClosed
-    } catch (error) {
-      const exhausted = resourceExhaustedMessage(error)
-      if (exhausted !== null) {
-        throw new Error(
-          `The gRPC server ended the subscription with RESOURCE_EXHAUSTED: ${exhausted}. ` +
-            'Not reconnecting: the server rejects the same request again. Send a smaller ' +
-            'request (fewer filters, accounts or owners), or split it across connections.',
-          { cause: error },
+        // The server replays only from the first request of a stream (Yellowstone gRPC 17),
+        // so the resume point goes into this one. The stream keeps track of it from here on.
+        const stream = await client.subscribeWithReconnect(
+          withResumeSlot(currentRequest, lastSeenSlot),
         )
+
+        const streamClosed = new Promise<void>((_, reject) => {
+          stream.on('error', (error: any) => reject(error))
+          stream.on('end', () => reject(new Error('Stream ended')))
+          stream.on('close', () => reject(new Error('Stream closed')))
+        })
+
+        const onData = (event: ReconnectEvent) => {
+          if (event.type === 'Disconnected') {
+            console.warn(
+              `Geyser connection dropped; reconnecting from slot ${event.replayFromSlot ?? 'tip'}, ${event.partialBanks.length} partial bank(s) to discard`,
+            )
+            if (!eventQueue.enqueueReserved(event)) {
+              overflow = new Error(
+                'Disconnected event reserve exhausted. Resync application state before restarting the stream.',
+              )
+              eventQueue.close()
+              stream.destroy(overflow)
+            }
+            return
+          }
+          const update = event.update as any
+          if (update?.ping != undefined) {
+            writeRequest(stream, { ping: { id: 1 } }).catch((error) =>
+              console.warn('Ping response failed:', error),
+            )
+            return
+          }
+          if (update?.pong != undefined) {
+            return
+          }
+          sawUpdates = true
+          if (logMetrics) {
+            receivedUpdates += 1
+            lastReceivedAt = Date.now()
+          }
+          enqueueUpdate(event)
+        }
+
+        stream.on('data', onData)
+        try {
+          await streamClosed
+        } finally {
+          stream.off('data', onData)
+        }
+      } catch (error) {
+        if (overflow) throw overflow
+        const exhausted = resourceExhaustedMessage(error)
+        if (exhausted !== null) {
+          throw new Error(
+            `The gRPC server ended the subscription with RESOURCE_EXHAUSTED: ${exhausted}. ` +
+              'Not reconnecting: the server rejects the same request again. Send a smaller ' +
+              'request (fewer filters, accounts or owners), or split it across connections.',
+            { cause: error },
+          )
+        }
+        retries = sawUpdates ? 0 : retries + 1
+        if (retries > maxRetries) {
+          throw error
+        }
+        console.error(`Connection failed. Retrying ...`, error)
+        const delayMs = Math.min(1000 * 2 ** Math.min(retries, 5), 30000)
+        await sleep(delayMs)
       }
-      retries = sawUpdates ? 0 : retries + 1
-      if (retries > maxRetries) {
-        throw error
-      }
-      console.error(`Connection failed. Retrying ...`, error)
-      const delayMs = Math.min(1000 * 2 ** Math.min(retries, 5), 30000)
-      await sleep(delayMs)
     }
+  } finally {
+    clearInterval(metricsTimer)
+    eventQueue.close()
   }
 }
