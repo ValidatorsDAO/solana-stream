@@ -15,6 +15,7 @@ use std::{fs, net::SocketAddr, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
 
 mod api;
+mod discovery;
 mod engine;
 mod handlers;
 mod i18n;
@@ -79,7 +80,9 @@ async fn main() -> Result<(), anyhow::Error> {
         let state = app_state.clone();
         let rpc = rpc_client.clone();
         let send_rpc = send_rpc_client.clone();
-        engine::restore_positions_from_wallet(state, rpc, send_rpc).await;
+        engine::restore_positions_from_wallet(
+            state, rpc, send_rpc, settings.position_discovery_url.as_deref(),
+        ).await?;
     }
 
     // Latency monitor disabled to avoid RPC rate-limit exhaustion (getBlockTime

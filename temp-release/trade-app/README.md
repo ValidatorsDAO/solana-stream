@@ -86,6 +86,7 @@ curl -X POST http://localhost:3000/api/trade/start
 | `GRPC_ENDPOINT` | ✅ | — | Geyser gRPC endpoint |
 | `X_TOKEN` | | — | gRPC auth token |
 | `SOLANA_RPC_ENDPOINT` | | `https://edge.erpc.global?api-key=<api-key>` | RPC for reads. Set explicitly, or provide `ERPC_API_KEY` to build this URL automatically. Final fallback (no env set): `https://api.mainnet-beta.solana.com` (public, rate-limited — not recommended for production). |
+| `POSITION_DISCOVERY_URL` | On v5 | — | Operator-provided HTTP adapter for wallet and pool discovery. See Position Restore. |
 | `SOLANA_SEND_RPC_ENDPOINT` | | `https://edge.erpc.global?api-key=<api-key>` | RPC for sending TXs. Set explicitly, or provide `ERPC_SEND_API_KEY` to build this URL automatically. Falls back to the read RPC when unset. A dedicated send endpoint is recommended. |
 | `ERPC_API_KEY` | | — | API key used to build the read RPC URL when `SOLANA_RPC_ENDPOINT` is unset. Get one at [erpc.global](https://erpc.global). |
 | `ERPC_SEND_API_KEY` | | — | API key used to build the send RPC URL when `SOLANA_SEND_RPC_ENDPOINT` is unset. |
@@ -308,7 +309,34 @@ On first start, `wallet.json` is auto-generated as a vanity keypair whose pubkey
 
 ## Position Restore
 
-On startup, the bot scans wallet token balances and finds corresponding PumpSwap pools via `getProgramAccounts`. Tokens are restored as Active positions with sell monitors. This allows recovery after restarts without losing positions.
+Before the API or trading starts, the template discovers wallet positions, verifies them on the read RPC and starts one sell monitor per eligible holding. If discovery fails, startup exits with an error before creating any monitors. Fix the data source and restart to re-read the wallet.
+
+### Agave v5-compatible discovery
+
+Set `POSITION_DISCOVERY_URL` to an adapter you operate or explicitly trust. The adapter may read your existing index or serve a complete, recent snapshot of it. The operator supplies the URL. Use HTTPS for a remote adapter. A configured adapter failure stops startup. The read RPC supplies the genesis hash, finalized slot, and account contents through `getGenesisHash`, `getSlot` and `getMultipleAccounts`.
+
+The template POSTs JSON to the configured URL. The first request has a null cursor.
+
+```json
+{"owner":"<wallet pubkey>","genesisHash":"<cluster genesis hash>","commitment":"finalized","minContextSlot":4200,"cursor":null}
+```
+
+Return HTTP 200 and a JSON page. Each row names the wallet's token account and the PumpSwap pool to restore.
+
+```json
+{"owner":"<wallet pubkey>","genesisHash":"<cluster genesis hash>","contextSlot":4202,"positions":[{"tokenAccount":"<ATA pubkey>","pool":"<pool pubkey>"}],"nextCursor":"page-2"}
+```
+
+The adapter must enumerate the wallet's complete eligible holdings across SPL Token and Token-2022 at a single finalized slot at least as recent as `minContextSlot`. Pin subsequent cursors to that snapshot. Return an explicit `"nextCursor": null` on the final page. An empty intermediate page may still carry a cursor. When the index has not caught up or cannot return a complete inventory, return an HTTP error. The client can validate rows and detect stale or inconsistent pages. The operator is responsible for completeness, including an empty final result. Each page is limited to 128 KiB, with up to 128 pages and 4,096 distinct positions per restore.
+
+The sell instruction spends the wallet's associated account for the quote mint and receives WSOL in the base account. Index positive associated balances, including Token-2022 extended accounts, and match the PumpSwap program ID, pool discriminator, WSOL at base-mint offset 43 and held mint at quote-mint offset 75. Choose one eligible pool per token account. Other token accounts and reversed pools require a different sell instruction.
+
+The template re-reads each pair in the same finalized RPC response with `minContextSlot` set to the index snapshot. It uses the on-chain amount and checks the owner, token program, ATA, mint, pool program, discriminator and orientation. Restore confirms both pool reserve accounts are readable before installing any monitor. It ignores identical duplicate rows and balances that have reached zero. Conflicting pools for an ATA, a closed account, a frozen positive balance, or a stale read stops restore.
+
+### Existing v4.x installations
+
+With `POSITION_DISCOVERY_URL` unset, the template enumerates via `getTokenAccountsByOwner` and `getProgramAccounts` on the read RPC, then performs the same finalized checks. When several pools match, this path chooses the lowest pool pubkey. Set the adapter URL before switching to a backend that removes the scans. The repository inventory found these calls only in this starter. It also covered `getLargestAccounts`, `getSupply`, `getTokenLargestAccounts`, `getTokenAccountsByDelegate` and `/v0/circulating-supply`. [Agave v4.5 activation and migration announcement](https://www.anza.xyz/blog/solana-mainnet-activation-update-agave-v4-5) · [Agave v4.5.0-rc.1 RPC implementation](https://github.com/anza-xyz/agave/blob/v4.5.0-rc.1/rpc/src/rpc.rs)
+
 
 ---
 
