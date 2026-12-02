@@ -27,7 +27,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::{net::UdpSocket, sync::Mutex};
@@ -246,6 +246,7 @@ impl<K: Ord + Copy, V: BufferedShreds + Default> ShredBuffers<K, V> {
 
 #[derive(Default)]
 struct RecentFecs {
+    require_code_match: Option<bool>,
     completed: TimedFecs,
     suppressed: TimedFecs,
 }
@@ -779,19 +780,55 @@ pub async fn run_shreds_udp(
     Ok(())
 }
 
-#[derive(Clone)]
-struct ObservedFec {
+#[derive(Clone, PartialEq, Eq)]
+struct FecCommitment {
     root: solana_hash::Hash,
     chain: solana_hash::Hash,
     resigned: bool,
+}
+
+impl FecCommitment {
+    fn from_shred(shred: &Shred) -> Option<Self> {
+        Some(Self {
+            root: shred.merkle_root().ok()?,
+            chain: shred.chained_merkle_root().ok()?,
+            resigned: shred.variant().resigned(),
+        })
+    }
+}
+
+#[derive(Clone)]
+struct ObservedFec {
+    commitment: FecCommitment,
     data: shred::FecData,
+}
+
+impl ObservedFec {
+    fn accepts(&mut self, commitment: &FecCommitment, shred: &Shred) -> bool {
+        if self.commitment != *commitment {
+            return false;
+        }
+        match shred {
+            Shred::ShredData(data) => self.data.observe(data).is_ok(),
+            Shred::ShredCode(_) => true,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+enum Recovery {
+    #[default]
+    Waiting,
+    // A worker records its result outside the shared lock. The ticket stays
+    // with its original batch even if the buffer evicts and recreates the key.
+    Mixed(Arc<OnceLock<bool>>),
+    Finished,
 }
 
 #[derive(Clone, Default)]
 struct ShredBatch {
     observed: Option<ObservedFec>,
-    recovery_attempted: bool,
-    full_data_retry: bool,
+    recovery: Recovery,
     data_shreds: HashMap<u32, Shred>,
     code_shreds: HashMap<u32, Shred>,
     required_data: Option<usize>,
@@ -807,6 +844,7 @@ struct ShredBatch {
 
 #[derive(Clone, Default)]
 struct SlotDataBatch {
+    observed: BTreeMap<u32, ObservedFec>,
     data_shreds: BTreeMap<u32, Shred>,
     data_complete_indices: BTreeSet<u32>,
     boundary: Option<u32>,
@@ -1419,7 +1457,23 @@ pub async fn insert_shred(
     let metrics = &state.metrics;
 
     {
-        let recent = state.recent.lock().await;
+        let mut recent = state.recent.lock().await;
+        if *recent
+            .require_code_match
+            .get_or_insert(policy.require_code_match)
+            != policy.require_code_match
+        {
+            return ShredInsertOutcome::Deferred {
+                key,
+                source: if decoded.shred.is_data() {
+                    ShredSource::Data
+                } else {
+                    ShredSource::Coding
+                },
+                reason: "changing require_code_match requires a fresh receiver state".into(),
+                status: None,
+            };
+        }
         let now = Instant::now();
         if recent.completed.contains(&key, now, state.completed_ttl)
             || recent.suppressed.contains(&key, now, state.suppressed_ttl)
@@ -1458,6 +1512,19 @@ pub async fn insert_shred(
         .validation
         .strict_fec_from
         .is_some_and(|first| slot >= first);
+    let commitment = if strict || policy.require_code_match {
+        if shred.check_simd0504().is_err() {
+            metrics.inc_fec_mismatch();
+            return ShredInsertOutcome::Skipped;
+        }
+        let Some(commitment) = FecCommitment::from_shred(&shred) else {
+            metrics.inc_fec_mismatch();
+            return ShredInsertOutcome::Skipped;
+        };
+        Some(commitment)
+    } else {
+        None
+    };
     let recovery = {
         let mut buf = state.shred_buffer.lock().await;
         buf.update(
@@ -1465,13 +1532,11 @@ pub async fn insert_shred(
             MAX_IN_FLIGHT_FEC,
             |k| k.slot.saturating_add(128) < slot,
             |batch| {
-                if (strict || policy.require_code_match) && shred.check_simd0504().is_err() {
-                    metrics.inc_fec_mismatch();
-                    return None;
-                }
-                if (strict || policy.require_code_match) && !batch.accept_observation(&shred) {
-                    metrics.inc_fec_mismatch();
-                    return None;
+                if let Some(id) = &commitment {
+                    if !batch.accept_observation(id, &shred) {
+                        metrics.inc_fec_mismatch();
+                        return None;
+                    }
                 }
                 let inserted = if data {
                     batch.insert_data_shred(shred.clone(), metrics)
@@ -1482,15 +1547,7 @@ pub async fn insert_shred(
                     return None;
                 }
 
-                let count = batch.data_shreds.len() + batch.code_shreds.len();
-                Some(
-                    count >= shred::DATA_SHREDS_PER_FEC_BLOCK
-                        && (policy.require_code_match || !batch.code_shreds.is_empty())
-                        && (!batch.recovery_attempted
-                            || (policy.require_code_match
-                                && !batch.full_data_retry
-                                && batch.data_shreds.len() == shred::DATA_SHREDS_PER_FEC_BLOCK)),
-                )
+                Some(batch.needs_recovery(policy.require_code_match))
             },
         )
     };
@@ -1501,26 +1558,51 @@ pub async fn insert_shred(
     // An arrived data packet can complete a segment even when this FEC also
     // reaches the erasure threshold. Deliver it before allocating RS buffers.
     if data && !policy.require_code_match {
-        if let Some(segment) = insert_slot_data(state, key, std::iter::once(shred)).await {
+        if let Some(segment) = insert_slot_data(
+            state,
+            key,
+            std::iter::once(shred),
+            commitment.as_ref(),
+            false,
+        )
+        .await
+        {
             return ShredInsertOutcome::Ready(ready_batch(state, segment).await);
         }
     }
     if recovery {
-        let inputs = {
-            let mut batches = state.shred_buffer.lock().await;
-            batches
-                .entries
-                .get_mut(&key)
-                .and_then(|batch| batch.take_recovery_inputs(policy.require_code_match))
-        };
-        if let Some(inputs) = inputs {
-            match shred::recover_fec_set(&inputs) {
+        for _ in 0..2 {
+            let inputs = {
+                let mut batches = state.shred_buffer.lock().await;
+                batches
+                    .entries
+                    .get_mut(&key)
+                    .and_then(|batch| batch.take_recovery_inputs(policy.require_code_match))
+            };
+            let Some((inputs, ticket)) = inputs else {
+                break;
+            };
+            let rebuilt = shred::recover_fec_set(&inputs);
+            if let Some(ticket) = &ticket {
+                let _ = ticket.set(rebuilt.is_ok());
+            }
+            match rebuilt {
                 Ok(rebuilt) => {
-                    if let Some(segment) = insert_slot_data(state, key, rebuilt).await {
+                    let recovered_id =
+                        FecCommitment::from_shred(&rebuilt[0]).expect("verified FEC");
+                    if let Some(segment) =
+                        insert_slot_data(state, key, rebuilt, Some(&recovered_id), true).await
+                    {
                         return ShredInsertOutcome::Ready(ready_batch(state, segment).await);
                     }
+                    break;
                 }
                 Err(_) => metrics.inc_fec_mismatch(),
+            }
+            // If all data arrived concurrently with a failed mixed attempt,
+            // perform the one checked-mode retry now, including received parity.
+            if ticket.is_none() || !policy.require_code_match {
+                break;
             }
         }
     }
@@ -1531,6 +1613,8 @@ async fn insert_slot_data(
     state: &ShredsUdpState,
     key: FecKey,
     shreds: impl IntoIterator<Item = Shred>,
+    commitment: Option<&FecCommitment>,
+    rebuilt: bool,
 ) -> Option<Vec<Shred>> {
     let mut slots = state.slot_data_buffer.lock().await;
     let slot_key = SlotKey {
@@ -1543,7 +1627,7 @@ async fn insert_slot_data(
         |k| k.slot.saturating_add(128) < key.slot,
         |batch| {
             for shred in shreds {
-                batch.store_data_shred(shred, &state.metrics);
+                batch.store_data_shred(shred, &state.metrics, commitment, rebuilt);
             }
             batch.ready_segment()
         },
@@ -2325,51 +2409,60 @@ impl ShredBatch {
         self.update_required_data(required);
     }
 
-    fn take_recovery_inputs(&mut self, checked: bool) -> Option<Vec<Shred>> {
-        let full = self.data_shreds.len() == shred::DATA_SHREDS_PER_FEC_BLOCK;
-        if self.recovery_attempted && !(checked && full && !self.full_data_retry) {
-            return None;
+    fn needs_recovery(&self, checked: bool) -> bool {
+        let count = self.buffered();
+        let data = self.data_shreds.len();
+        if count < shred::DATA_SHREDS_PER_FEC_BLOCK
+            || (!checked
+                && (data >= shred::DATA_SHREDS_PER_FEC_BLOCK || self.code_shreds.is_empty()))
+        {
+            return false;
         }
-        self.recovery_attempted = true;
-        self.full_data_retry |= full;
-        Some(
-            self.data_shreds
-                .values()
-                .chain(self.code_shreds.values())
-                .cloned()
-                .collect(),
-        )
+        match &self.recovery {
+            Recovery::Waiting => true,
+            Recovery::Mixed(result) => {
+                checked && data == shred::DATA_SHREDS_PER_FEC_BLOCK && result.get() == Some(&false)
+            }
+            Recovery::Finished => false,
+        }
     }
 
-    /// Once the stricter gate is effective, partition observations by the
-    /// first accepted root for this FEC key. Check partial/padding constraints
-    /// independent of arrival order. Only delivered observations are vouched for.
-    fn accept_observation(&mut self, shred: &Shred) -> bool {
-        let (Ok(root), Ok(chain)) = (shred.merkle_root(), shred.chained_merkle_root()) else {
-            return false;
+    fn take_recovery_inputs(
+        &mut self,
+        checked: bool,
+    ) -> Option<(Vec<Shred>, Option<Arc<OnceLock<bool>>>)> {
+        if !self.needs_recovery(checked) {
+            return None;
+        }
+        let inputs = self.data_shreds.values().chain(self.code_shreds.values());
+        if inputs.clone().any(|shred| shred.check_simd0504().is_err()) {
+            self.recovery = Recovery::Finished;
+            return None;
+        }
+        let inputs = inputs.cloned().collect();
+        let ticket = if self.data_shreds.len() == shred::DATA_SHREDS_PER_FEC_BLOCK || !checked {
+            self.recovery = Recovery::Finished;
+            None
+        } else {
+            let result = Arc::new(OnceLock::new());
+            self.recovery = Recovery::Mixed(result.clone());
+            Some(result)
         };
-        let resigned = shred.variant().resigned();
-        if self.observed.as_ref().is_some_and(|prev| {
-            prev.root != root || prev.chain != chain || prev.resigned != resigned
-        }) {
+        Some((inputs, ticket))
+    }
+
+    fn accept_observation(&mut self, id: &FecCommitment, shred: &Shred) -> bool {
+        if let Some(observed) = &mut self.observed {
+            return observed.accepts(id, shred);
+        }
+        let mut observed = ObservedFec {
+            commitment: id.clone(),
+            data: Default::default(),
+        };
+        if !observed.accepts(id, shred) {
             return false;
         }
-        let mut layout = self
-            .observed
-            .as_ref()
-            .map(|prev| prev.data)
-            .unwrap_or_default();
-        if let Shred::ShredData(data) = shred {
-            if layout.observe(data).is_err() {
-                return false;
-            }
-        }
-        self.observed = Some(ObservedFec {
-            root,
-            chain,
-            resigned,
-            data: layout,
-        });
+        self.observed = Some(observed);
         true
     }
 
@@ -2457,25 +2550,54 @@ impl ShredBatch {
 impl SlotDataBatch {
     #[cfg(test)]
     fn insert_data_shred(&mut self, shred: Shred, metrics: &ShredMetrics) -> Option<Vec<Shred>> {
-        self.store_data_shred(shred, metrics);
+        self.store_data_shred(shred, metrics, None, false);
         self.ready_segment()
     }
 
-    fn store_data_shred(&mut self, shred: Shred, metrics: &ShredMetrics) {
+    fn store_data_shred(
+        &mut self,
+        shred: Shred,
+        metrics: &ShredMetrics,
+        commitment: Option<&FecCommitment>,
+        rebuilt: bool,
+    ) {
         let index = shred.index();
         if self.boundary.is_some_and(|done| index <= done) {
             return;
         }
+        if let Some(id) = commitment {
+            // Keep the commitment and layout with every retained slot fragment.
+            // The independently bounded FEC diagnostics table may evict first.
+            let observed = self
+                .observed
+                .entry(shred.fec_set_index())
+                .or_insert_with(|| ObservedFec {
+                    commitment: id.clone(),
+                    data: Default::default(),
+                });
+            if !observed.accepts(id, &shred) {
+                metrics.inc_fec_mismatch();
+                return;
+            }
+        }
         if let Some(existing) = self.data_shreds.get(&index) {
             if existing.payload() != shred.payload() {
                 metrics.inc_duplicate_conflict();
+                // A fully checked rebuild is authoritative for the FEC; never
+                // mix its data with stale unchecked pieces at the same indices.
+                if !rebuilt {
+                    return;
+                }
+            } else {
+                return;
             }
-        } else {
-            if shred.data_complete() {
-                self.data_complete_indices.insert(index);
-            }
-            self.data_shreds.insert(index, shred);
         }
+        if shred.data_complete() {
+            self.data_complete_indices.insert(index);
+        } else if rebuilt {
+            self.data_complete_indices.remove(&index);
+        }
+        self.data_shreds.insert(index, shred);
     }
 
     fn ready_segment(&mut self) -> Option<Vec<Shred>> {
@@ -2492,6 +2614,7 @@ impl SlotDataBatch {
                 let mut selected = self.data_shreds.split_off(&start);
                 self.data_shreds = selected.split_off(&(complete + 1));
                 self.data_complete_indices = self.data_complete_indices.split_off(&(complete + 1));
+                self.observed = self.observed.split_off(&(complete + 1));
                 self.boundary = Some(complete);
                 return Some(selected.into_values().collect());
             }
@@ -3002,6 +3125,115 @@ mod tests {
         );
     }
 
+    #[test]
+    fn recovery_runs_only_for_missing_data_or_an_unchecked_full_set() {
+        let agave = Shredder::new(8, 7, 0, 42).unwrap();
+        let mut shreds: Vec<_> = agave
+            .make_merkle_shreds_from_entries(
+                &Keypair::new(),
+                &vec![Entry::new(&Hash::default(), 1, vec![]); 2000],
+                true,
+                Hash::default(),
+                0,
+                0,
+                &ReedSolomonCache::default(),
+                &mut ProcessShredsStats::default(),
+            )
+            .into_iter()
+            .map(from_ledger)
+            .filter(|s| s.fec_set_index() == 0)
+            .collect();
+        shreds.sort_by_key(|s| (s.is_code(), s.index()));
+        assert!(!shreds[31].data_complete());
+        let metrics = ShredMetrics::default();
+        let mut batch = ShredBatch::default();
+        for shred in &shreds[..32] {
+            batch.insert_data_shred(shred.clone(), &metrics);
+        }
+        for shred in &shreds[32..] {
+            batch.insert_code_shred(shred.clone(), &metrics);
+            assert!(!batch.needs_recovery(false), "late parity after all data");
+        }
+        for success in [true, false] {
+            let mut batch = ShredBatch::default();
+            for shred in &shreds[..31] {
+                batch.insert_data_shred(shred.clone(), &metrics);
+            }
+            batch.insert_code_shred(shreds[32].clone(), &metrics);
+            let (_, ticket) = batch.take_recovery_inputs(true).unwrap();
+            ticket.unwrap().set(success).unwrap();
+            batch.insert_data_shred(shreds[31].clone(), &metrics);
+            let retry = batch.take_recovery_inputs(true);
+            assert_eq!(retry.is_some(), !success);
+            if let Some((inputs, retry_ticket)) = retry {
+                assert_eq!(inputs.len(), 33, "revalidate the received parity");
+                assert!(retry_ticket.is_none());
+            }
+            assert!(batch.take_recovery_inputs(true).is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn evicting_fec_status_cannot_mix_roots_in_a_retained_slot() {
+        let agave = Shredder::new(8, 7, 0, 42).unwrap();
+        let cache = ReedSolomonCache::default();
+        let make = |hashes| {
+            let mut shreds: Vec<_> = agave
+                .make_merkle_shreds_from_entries(
+                    &Keypair::new(),
+                    &[Entry::new(&Hash::default(), hashes, vec![])],
+                    true,
+                    Hash::default(),
+                    0,
+                    0,
+                    &cache,
+                    &mut ProcessShredsStats::default(),
+                )
+                .into_iter()
+                .map(from_ledger)
+                .filter(Shred::is_data)
+                .collect();
+            shreds.sort_by_key(Shred::index);
+            shreds
+        };
+        let a = make(1);
+        let b = make(2);
+        let cfg = ShredsUdpConfig::default();
+        let state = ShredsUdpState::new_with_validation(
+            &cfg,
+            ShredValidation {
+                strict_fec_from: Some(0),
+                ..Default::default()
+            },
+        );
+        let policy = DeshredPolicy {
+            require_code_match: false,
+        };
+        for (i, s) in a[..1].iter().chain(&b[1..]).enumerate() {
+            let raw = UdpDatagram {
+                payload: s.payload().to_vec(),
+                received_at: Instant::now(),
+                from: "127.0.0.1:8001".parse().unwrap(),
+            };
+            let decoded = decode_udp_datagram(&raw, &state, &cfg).await.unwrap();
+            assert!(!matches!(
+                insert_shred(decoded, &raw, &state, &cfg, &policy).await,
+                ShredInsertOutcome::Ready(_)
+            ));
+            if i == 0 {
+                state
+                    .remove_batch(&FecKey {
+                        slot: 8,
+                        version: 42,
+                        fec_set: 0,
+                    })
+                    .await;
+            }
+        }
+        let slots = state.slot_data_buffer.lock().await;
+        assert_eq!(slots.entries.values().next().unwrap().data_shreds.len(), 1);
+    }
+
     #[tokio::test]
     async fn early_observation_beats_the_recovery_threshold() {
         let cfg = ShredsUdpConfig::default();
@@ -3046,7 +3278,10 @@ mod tests {
             assert_eq!(matches!(ready, ShredInsertOutcome::Ready(_)), i == 31);
         }
         let batches = state.shred_buffer.lock().await;
-        assert!(!batches.entries.values().next().unwrap().recovery_attempted);
+        assert!(matches!(
+            batches.entries.values().next().unwrap().recovery,
+            Recovery::Waiting
+        ));
     }
 
     /// Throughput of the UDP pipeline (decode, insert, deshred) on realistic slots: 20
