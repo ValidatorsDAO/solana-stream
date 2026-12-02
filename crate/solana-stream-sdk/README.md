@@ -50,7 +50,7 @@ A dedicated UDP feed lets an application observe Solana entries before execution
 
 Use `data-only` when racing other feeds and a missed transaction is preferable to delaying the next observation for erasure recovery. Use `recover` when you want to detect more transactions from this feed and can spend receive-loop CPU time reconstructing missing data. Ready original data takes the direct path in both modes. Applications that need a confirmed outcome must check commitment downstream.
 
-The repository version adds this selector; the published Rust SDK 5.1.0 uses recovery. [Receiver modes and examples](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#choose-a-recovery-mode)
+Rust SDK 5.2.0 adds this selector. Rust SDK 5.1.0 always enables recovery. [Receiver modes and examples](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#choose-a-recovery-mode)
 
 The optional latency monitor samples the first accepted data shred per slot and bounds pending slots and concurrent RPC lookups. [UDP monitoring](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#optional-block-time-latency-monitor)
 
@@ -89,7 +89,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-solana-stream-sdk = "5.0.0"
+solana-stream-sdk = "5.2.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 dotenvy = "0.15"  # Optional: for loading environment variables from .env files
 ```
@@ -99,7 +99,7 @@ UDP shreds (`UdpShredReceiver`, `deshred_shreds_to_component`, …) and the shre
 
 ```toml
 [dependencies]
-solana-stream-sdk = { version = "5.0.0", features = ["udp"] }
+solana-stream-sdk = { version = "5.2.0", features = ["udp"] }
 ```
 
 Since 5.0 the SDK decodes shreds itself: the Merkle shreds Agave 4.4.1 sends, with the

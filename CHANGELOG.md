@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Rust UDP receivers can choose `data-only` for first-observation workloads or keep `recover` for coverage. Both workspace UDP binaries and the high-level runner accept `SHREDS_UDP_RECOVERY_MODE`. See [the configuration guide](docs/udp-shreds.md#choose-a-recovery-mode).
-
 - The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
 - The maintained trade starter can restore positions using an operator-supplied paginated discovery adapter with finalized point reads. Configure it before moving to an RPC backend that removes the v4 account scans. [Position restore](temp-release/trade-app/README.md#position-restore).
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
@@ -11,6 +9,11 @@
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moves to the published SDK 5.0.0: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` move to the published SDK 5.0.0 (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and keep it at `=4.4.1`, the version the SDK pins.)
 - `client/shreds-rs`'s README names SDK 5.0, which it builds against in this workspace (it said 4.0). The repository README has a "What's New in v5.0.0 (Rust)" section, says the 16 MiB gRPC windows are in crates.io 5.0.0 and not yet on npm, and its `ShredstreamClient` example targets 5.0.0.
+
+## Rust SDK 5.2.0
+
+- Rust UDP receivers can choose `data-only` for first-observation workloads or keep `recover` for coverage. Both workspace UDP binaries and the high-level runner accept `SHREDS_UDP_RECOVERY_MODE`. See [the configuration guide](docs/udp-shreds.md#choose-a-recovery-mode).
+- In a same-host UDP test with a repair immediately before a healthy transaction, time to decode the following transaction was 17.4 µs p99 in `data-only` mode and 495.3 µs in `recover` mode. Both modes delivered the following transaction in all 2,048 trials. [Conditions and coverage trade-offs](docs/performance.md#what-a-recovery-costs-the-following-transaction).
 
 ## Native Shreds client 2.0.1 - 2026-12-02
 
