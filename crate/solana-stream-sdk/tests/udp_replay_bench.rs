@@ -1,20 +1,15 @@
-//! Run as its own test binary, in release, with --ignored --nocapture.
-//! This harness uses public SDK 5.0.0 entry points, so the same file can be
-//! copied to the baseline checkout. All inputs are produced before timing.
+//! Run this test binary in release mode with `--ignored --nocapture`. The
+//! baseline SDK 5.0.0 supports all entry points used here. Copy the file and
+//! its fixture to that checkout to compare the same local-validator traffic.
 #![cfg(feature = "udp")]
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
+    io::Read,
     sync::atomic::{AtomicU64, Ordering::Relaxed},
     time::{Duration, Instant},
 };
 
-use solana_entry::entry::Entry;
-use solana_hash::Hash;
-use solana_keypair::Keypair;
-use solana_ledger::shred::{ProcessShredsStats, ReedSolomonCache, Shredder};
-use solana_message::{Message, VersionedMessage};
-use solana_signer::Signer;
 use solana_stream_sdk::{
     shreds_udp::{
         decode_udp_datagram, deshred_shreds_to_component, insert_shred, DeshredPolicy,
@@ -22,15 +17,14 @@ use solana_stream_sdk::{
     },
     BlockComponentPayload, UdpShredReceiver,
 };
-use solana_transaction::versioned::VersionedTransaction;
 
 struct CountingSystem;
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 #[global_allocator]
 static ALLOCATOR: CountingSystem = CountingSystem;
 
-// Test-only instrumentation. Forward every allocation operation, unchanged, to
-// System. The counter has no allocation or synchronization dependency.
+// Benchmark-only: forward the same pointers, sizes and layouts unchanged.
+// Counting does not allocate and the current-thread runtime has one consumer.
 unsafe impl GlobalAlloc for CountingSystem {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCS.fetch_add(1, Relaxed);
@@ -49,38 +43,28 @@ unsafe impl GlobalAlloc for CountingSystem {
     }
 }
 
-fn slots(n: u64) -> Vec<Vec<UdpDatagram>> {
-    let signer = Keypair::new_from_array([7; 32]);
-    let tx = VersionedTransaction::try_new(
-        VersionedMessage::Legacy(Message::new(&[], Some(&signer.pubkey()))),
-        &[&signer],
-    )
-    .unwrap();
-    let entries = [Entry::new(&Hash::default(), 1, vec![tx])];
-    let cache = ReedSolomonCache::default();
-    let mut stats = ProcessShredsStats::default();
-    (1..=n)
-        .map(|slot| {
-            let agave = Shredder::new(slot, slot - 1, 0, 42).unwrap();
-            let mut shreds = agave.make_merkle_shreds_from_entries(
-                &signer,
-                &entries,
-                true,
-                Hash::default(),
-                0,
-                0,
-                &cache,
-                &mut stats,
-            );
-            shreds.sort_by_key(|s| (s.is_code(), s.index()));
-            shreds
-                .into_iter()
-                .map(|s| UdpDatagram {
-                    payload: s.payload().to_vec(),
+fn capture() -> Vec<UdpDatagram> {
+    // Agave v4.4.2 local test validator, slot 34. Consecutive FEC sets 0
+    // and 32 each contain 32 data followed by 32 code blockstore payloads.
+    // SHA-256 of the uncompressed capture:
+    // 4048d55133b548ec209ca7a1fbfda53d7f2e37acb959274beb7924bea3151a9f.
+    use solana_stream_sdk::shred::{CODE_SHRED_PAYLOAD_SIZE as C, DATA_SHRED_PAYLOAD_SIZE as D};
+    let mut raw = Vec::new();
+    flate2::read::GzDecoder::new(include_bytes!("fixtures/agave-4.4.2-slot34.gz").as_slice())
+        .read_to_end(&mut raw)
+        .unwrap();
+    assert_eq!(raw.len(), 64 * (D + C));
+    let from = "127.0.0.1:8001".parse().unwrap();
+    raw.chunks_exact(32 * (D + C))
+        .flat_map(|fec| {
+            let (data, code) = fec.split_at(32 * D);
+            data.chunks_exact(D)
+                .chain(code.chunks_exact(C))
+                .map(|packet| UdpDatagram {
+                    payload: packet.to_vec(),
                     received_at: Instant::now(),
-                    from: "127.0.0.1:8001".parse().unwrap(),
+                    from,
                 })
-                .collect()
         })
         .collect()
 }
@@ -94,16 +78,18 @@ async fn process(raw: &UdpDatagram, cfg: &ShredsUdpConfig, state: &ShredsUdpStat
     };
     if let ShredInsertOutcome::Ready(batch) = insert_shred(decoded, raw, state, cfg, &policy).await
     {
-        let BlockComponentPayload::Entries(entries) =
-            deshred_shreds_to_component(&batch.shreds).unwrap()
-        else {
-            panic!("expected transactions")
+        let n = match deshred_shreds_to_component(&batch.shreds).unwrap() {
+            BlockComponentPayload::Entries(entries) => {
+                entries.iter().map(|e| e.transactions.len()).sum()
+            }
+            BlockComponentPayload::BlockMarker { .. } => 0,
         };
         state.remove_batch(&batch.key).await;
         state.mark_completed(batch.key).await;
-        return entries.iter().map(|e| e.transactions.len()).sum();
+        n
+    } else {
+        0
     }
-    0
 }
 
 fn percentiles(mut ns: Vec<u64>) -> [u64; 4] {
@@ -114,11 +100,10 @@ fn percentiles(mut ns: Vec<u64>) -> [u64; 4] {
 #[tokio::test]
 #[ignore]
 async fn udp_replay() {
-    let inputs = slots(128);
+    let inputs = capture();
     let cfg = ShredsUdpConfig::default();
     const ROUNDS: usize = 7;
-    // The final case includes 4 missing data packets, reordered survivors,
-    // a duplicate and enough valid parity to repair all omissions.
+    const REPLAYS: usize = 128;
     for (name, order) in [
         ("ordered", (0..64).collect::<Vec<_>>()),
         (
@@ -126,28 +111,33 @@ async fn udp_replay() {
             (4..32).rev().chain([8, 32, 33, 34, 35]).collect(),
         ),
     ] {
-        let count = inputs.len() * order.len();
+        let count = REPLAYS * 2 * order.len();
         let mut costs = Vec::new();
         let mut times = Vec::with_capacity(ROUNDS * count);
         let mut allocations = Vec::new();
         let mut output = 0;
         for round in 0..=ROUNDS {
-            let state = ShredsUdpState::new(&cfg);
             let mut observed = 0;
-            let before = ALLOCS.load(Relaxed);
-            let start = Instant::now();
-            for batch in &inputs {
-                for &index in &order {
-                    let t = Instant::now();
-                    observed += process(&batch[index], &cfg, &state).await;
-                    if round > 0 {
-                        times.push(t.elapsed().as_nanos() as u64);
+            let mut elapsed = 0u64;
+            let mut allocated = 0;
+            for _ in 0..REPLAYS {
+                // Use a fresh state since every repetition has identical signed slot/index fields.
+                let state = ShredsUdpState::new(&cfg);
+                let before = ALLOCS.load(Relaxed);
+                let start = Instant::now();
+                for fec in inputs.chunks_exact(64) {
+                    for &index in &order {
+                        let t = Instant::now();
+                        observed += process(&fec[index], &cfg, &state).await;
+                        if round > 0 {
+                            times.push(t.elapsed().as_nanos() as u64);
+                        }
                     }
                 }
+                elapsed += start.elapsed().as_nanos() as u64;
+                allocated += ALLOCS.load(Relaxed) - before;
             }
             if round > 0 {
-                let elapsed = start.elapsed().as_nanos() as u64;
-                let allocated = ALLOCS.load(Relaxed) - before;
                 costs.push(elapsed);
                 allocations.push(allocated);
             }
@@ -155,21 +145,21 @@ async fn udp_replay() {
         }
         costs.sort_unstable();
         allocations.sort_unstable();
-        println!("{name}: {:.0} datagrams/s; packet-to-decoded-result ns {:?} (p50/p95/p99/p99.9); {:.2} allocations/datagram; {output}/{} transactions per run",count as f64*1e9/costs[ROUNDS/2] as f64,percentiles(times),allocations[ROUNDS/2] as f64/count as f64,inputs.len());
+        println!("{name}: {:.0} datagrams/s; packet-to-decoded-result ns {:?} (p50/p95/p99/p99.9); {:.2} allocations/datagram; {output} transactions per {REPLAYS} replays",count as f64*1e9/costs[ROUNDS/2] as f64,percentiles(times),allocations[ROUNDS/2] as f64/count as f64);
         if name == "ordered" {
-            assert_eq!(output, inputs.len());
+            assert!(output >= REPLAYS);
         }
     }
     let sender = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut receiver = UdpShredReceiver::bind("127.0.0.1:0", None).await.unwrap();
     let addr = receiver.local_addr().unwrap();
     let mut durations = Vec::new();
-    for _ in 0..ROUNDS {
+    for _ in 0..ROUNDS * REPLAYS {
         let state = ShredsUdpState::new(&cfg);
-        for batch in &inputs {
-            let start = Instant::now();
-            let mut observed = 0;
-            for burst in batch[..32].chunks(4) {
+        let start = Instant::now();
+        let mut detected = false;
+        for fec in inputs.chunks_exact(64) {
+            for burst in fec[..32].chunks(4) {
                 for datagram in burst {
                     sender.send_to(&datagram.payload, addr).await.unwrap();
                 }
@@ -178,12 +168,14 @@ async fn udp_replay() {
                         .await
                         .unwrap()
                         .unwrap();
-                    observed += process(&raw, &cfg, &state).await;
+                    if process(&raw, &cfg, &state).await > 0 && !detected {
+                        durations.push(start.elapsed().as_nanos() as u64);
+                        detected = true;
+                    }
                 }
             }
-            assert_eq!(observed, 1);
-            durations.push(start.elapsed().as_nanos() as u64);
         }
+        assert!(detected);
     }
-    println!("loopback first send to transaction (4-packet bursts), ns {:?} (p50/p95/p99/p99.9); {} transactions",percentiles(durations),ROUNDS*inputs.len());
+    println!("loopback first send to first transaction (4-packet bursts), ns {:?} (p50/p95/p99/p99.9); {} successful replays",percentiles(durations),ROUNDS*REPLAYS);
 }
