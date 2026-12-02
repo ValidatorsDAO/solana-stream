@@ -155,7 +155,14 @@ fn shreds_grpc_entries_preserve_v1_account_lock_boundaries_and_watch_hits() {
     let entries = decode_entries(&envelope.entries).unwrap();
     assert_eq!(entries, expected);
     for (transaction, count) in entries[0].transactions.iter().zip([64u8, 65, 96, 97]) {
-        transaction.verify_and_hash_message().unwrap();
+        // The 5.x transaction verifier also runs its 64-address sanitizer.
+        // Check the fixture's single Ed25519 signature independently of bank policy.
+        assert_eq!(transaction.message.header().num_required_signatures, 1);
+        assert_eq!(transaction.signatures.len(), 1);
+        assert!(transaction.signatures[0].verify(
+            transaction.message.static_account_keys()[0].as_ref(),
+            &transaction.message.serialize()
+        ));
         let authority = Pubkey::from([count - 2; 32]);
         let config =
             ProgramWatchConfig::new(vec![solana_sdk_ids::system_program::id()], vec![authority]);

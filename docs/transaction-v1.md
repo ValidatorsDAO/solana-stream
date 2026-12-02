@@ -37,7 +37,10 @@ reassembly, program and authority watches, and Node native entry decoder are
 tested at all four sizes, including the boundary input rejected by every bank.
 The released native decoder 2.5.0 also passed on Node 24, Darwin arm64.
 The Rust SDK's public message and transaction types remain on 5.x. Calling
-their v1 sanitization API separately applies its 64-address maximum. Use a
+their v1 sanitization API, including through
+`VersionedTransaction::verify_and_hash_message`, applies its 64-address maximum.
+The boundary tests verify the Ed25519 signature over the serialized message
+independently. Use a
 validator with the target bank feature set to assess execution validity.
 
 ### Yellowstone wire compatibility
