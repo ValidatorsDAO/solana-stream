@@ -50,7 +50,7 @@ tower-http = { version = "0.6", features = ["cors"] }
 # Pinned: later commits add a required field to `SellParams` / `BuyParams` (the same
 # rev ERPC's own copy of this app pins).
 ultima-swap-pumpfun = { git = "https://github.com/ValidatorsDAO/ultima", rev = "dbbe5f6e595369d12b8c30a58fc05a01126f4519" }
-url = "2.5.4"
+url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
 redis = { version = "0.27", features = ["tokio-comp", "aio"] }
 reqwest = { version = "0.12", features = ["json"] }

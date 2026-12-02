@@ -35,5 +35,5 @@ solana-hash = { version = "4.6.0", features = ["serde", "wincode"] }
 thiserror = "2"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros"] }
 tonic = "0.14.9"
-url = "2.5.7"
+url = "2.5.9"
 
