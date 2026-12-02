@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+
 - The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
 - The maintained trade starter can restore positions using an operator-supplied paginated discovery adapter with finalized point reads. Configure it before moving to an RPC backend that removes the v4 account scans. [Position restore](temp-release/trade-app/README.md#position-restore).
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
@@ -12,7 +13,8 @@
 
 ## Rust SDK 5.2.1
 
-- Require h2 0.4.21 (sensitive header indexing and flow-control fixes), rustls 0.23.47 (TLS/QUIC protocol fixes), prost 0.14.6 (wire-type checks for map fields) and bytes 1.12.2 (buffer ordering and integer decoding fixes). These minimums also apply when downstream applications update the SDK in an existing Cargo.lock.
+- The Rust workspace and native entry decoder source now use the Agave 4.4.2 stable patch. The SDK's differential tests compare against the matching 4.4.2 ledger. Rust SDK 5.2.0 was published with 4.4.1. Standalone starters with exact 4.4.1 RPC pins continue to consume the published SDK; these pins must be promoted together in a later release. [Wire compatibility and upstream changes](docs/transaction-v1.md#yellowstone-wire-compatibility).
+- Require h2 0.4.21 (sensitive header indexing and flow-control fixes), rustls 0.23.47 (TLS/QUIC protocol fixes), prost 0.14.6 (wire-type checks for map fields) and, for the UDP feature, bytes 1.12.2 (buffer ordering and integer decoding fixes). Updating the SDK in an existing application lockfile enforces the HTTP/2, TLS and protobuf floors in both the default and UDP builds. The bytes minimum applies when UDP is enabled.
 - Refresh the locked TLS certificate verifier and root lists. Update the optional RocksDB zlib backend lock to libz-sys 1.1.33 for RUSTSEC-2026-0544. [Security scope and remaining advisories](SECURITY.md).
 
 ## Rust SDK 5.2.0 - 2026-12-02

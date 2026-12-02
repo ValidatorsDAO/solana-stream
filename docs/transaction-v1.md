@@ -50,7 +50,15 @@ validator with the target bank feature set to assess execution validity.
 | Validator / Yellowstone server | 4.4.2 / 17.0.3 | 4.5.0-rc.1 / 18.0.0-rc5 |
 | Yellowstone Rust client / proto in server tag | 17.0.0 / 14.0.1 | 17.0.0 / 15.0.0-rc1 |
 | Node client version in server tag | 10.0.0 | 10.0.0 |
-| Entry / message / transaction in SDK lockfile vs RC | 4.4.1 / 5.1.0 / 5.1.0 | 4.5.0-rc.1 / 6.0.0 / 6.0.0 |
+| Entry / message / transaction in SDK lockfile vs RC | 4.4.2 / 5.1.0 / 5.1.0 | 4.5.0-rc.1 / 6.0.0 / 6.0.0 |
+
+The repository pins the Agave 4.4.2 stable patch. Published Rust SDK 5.2.0
+was built with 4.4.1. The upstream patch kept the Entry and shred wire
+implementations and the companion message and transaction majors. The UDP
+differential suite uses `solana-ledger` 4.4.2 as a development dependency.
+The signed 4.4.2 and 4.5-rc.1 captures still exercise the receiver across the
+rollout. Projects with their own exact Agave pins should align them when
+upgrading the SDK. [Tagged upstream changes](https://github.com/anza-xyz/agave/compare/v4.4.1...v4.4.2)
 
 The two server schemas differ in two additions. Older clients skip optional
 `SubscribeUpdateAccountInfo.txn_index` (field 9). Reward type 7

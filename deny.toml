@@ -23,8 +23,8 @@ ignore = [
   # ed25519-dalek 1.0.1 and curve25519-dalek 3.2.0 via agave-precompiles: Agave uses
   # them to verify ed25519 precompile instructions. The oracle attack needs a signing
   # API, and the timing issue needs secret scalars; verification has neither.
-  { id = "RUSTSEC-2022-0093", reason = "agave-precompiles 4.4.1 (dev-dependency solana-ledger): verification only" },
-  { id = "RUSTSEC-2024-0344", reason = "agave-precompiles 4.4.1 (dev-dependency solana-ledger): verification only" },
+  { id = "RUSTSEC-2022-0093", reason = "agave-precompiles 4.4.2 (dev-dependency solana-ledger): verification only" },
+  { id = "RUSTSEC-2024-0344", reason = "agave-precompiles 4.4.2 (dev-dependency solana-ledger): verification only" },
   # Agave's 3.x and 4.x constraints cannot resolve to the 5.1 fix. Both affected
   # backends in these majors require nightly. CI, release and supported builds
   # use stable Rust; keep the version that enables AVX-512 on stable out below.
