@@ -33,7 +33,7 @@ For a standalone project based on the published Rust crate, see [`temp-release/s
 
 ## Choose a recovery mode
 
-The repository version adds `SHREDS_UDP_RECOVERY_MODE` to the Rust UDP receiver. The published 5.1.0 crate always enables recovery. The switch applies to this receiver only; Shreds gRPC and Yellowstone subscriptions have their own delivery paths.
+Rust SDK 5.2.0 adds `SHREDS_UDP_RECOVERY_MODE` to the UDP receiver. Rust SDK 5.1.0 always enables recovery. The switch applies to this receiver only; Shreds gRPC and Yellowstone subscriptions have their own delivery paths.
 
 | What matters to your consumer? | Mode | What happens when data is missing? |
 | --- | --- | --- |
