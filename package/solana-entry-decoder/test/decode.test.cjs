@@ -1,32 +1,16 @@
 const assert = require('node:assert/strict')
-const { createPrivateKey, createPublicKey, sign } = require('node:crypto')
+const { sign } = require('node:crypto')
+const {
+  key,
+  privateKey,
+  u32,
+  u64,
+  signedV1Transfer,
+} = require('./fixtures/wire.cjs')
 const { test } = require('node:test')
 const binding = process.env.SOLANA_ENTRY_DECODER_BINDING
 const { decodeSolanaEntries } = binding ? require(binding) : require('../dist')
 
-// Independent wire fixtures, signed with a deterministic test-only key.
-// No RPC calls, production keys, or captured customer traffic are used.
-const privateKey = createPrivateKey({
-  key: Buffer.concat([
-    Buffer.from('302e020100300506032b657004220420', 'hex'),
-    Buffer.alloc(32, 7),
-  ]),
-  format: 'der',
-  type: 'pkcs8',
-})
-const key = createPublicKey(privateKey)
-  .export({ format: 'der', type: 'spki' })
-  .subarray(-32)
-const u64 = (value) => {
-  const b = Buffer.alloc(8)
-  b.writeBigUInt64LE(BigInt(value))
-  return b
-}
-const u32 = (value) => {
-  const b = Buffer.alloc(4)
-  b.writeUInt32LE(value)
-  return b
-}
 const hash = Buffer.alloc(32)
 const header = Buffer.from([1, 0, 0])
 const legacyMessage = Buffer.concat([
@@ -144,5 +128,28 @@ test('rejects empty, truncated and impossible-length input', () => {
     Buffer.alloc(8, 255),
   ]) {
     assert.throws(() => decodeSolanaEntries(bytes))
+  }
+})
+
+test('round-trips signed v1 transactions at both account-lock boundaries', () => {
+  for (const count of [64, 65, 96, 97]) {
+    const { keys, accounts, transfer, message, signature } =
+      signedV1Transfer(count)
+    assert.ok(message.length + signature.length <= 4096)
+    const entries = decodeSolanaEntries(
+      Buffer.concat([u64(1), u64(1), hash, u64(1), message, signature]),
+    )
+    const tx = JSON.parse(JSON.stringify(entries))[0].transactions[0]
+    assert.equal(tx.message[0], 0x81)
+    assert.deepEqual(
+      tx.message[1].accountKeys,
+      keys.map((k) => [...k]),
+    )
+    const ix = tx.message[1].instructions[0]
+    assert.equal(ix.programIdIndex, count - 1)
+    // CompiledInstruction uses short_vec in its Serde representation.
+    assert.deepEqual(ix.accounts, [[accounts.length], ...accounts])
+    assert.deepEqual(ix.data, [[transfer.length], ...transfer])
+    assert.deepEqual(Buffer.from(tx.signatures[1]), signature)
   }
 })
