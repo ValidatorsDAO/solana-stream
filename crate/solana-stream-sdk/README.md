@@ -104,7 +104,7 @@ solana-stream-sdk = { version = "5.2.0", features = ["udp"] }
 
 Since 5.0 the SDK decodes shreds itself: the Merkle shreds Agave 4.4.1 sends, with the
 checks Agave's `sanitize` makes, the Merkle root, the leader's signature and deshredding,
-tested against `solana-ledger` 4.4.1 on the same bytes. The feature builds neither
+tested against `solana-ledger` 4.4.2 on the same bytes. The feature builds neither
 `solana-ledger` nor RocksDB, OpenSSL or bzip2, so it needs no `[patch.crates-io]` and no
 libclang. To drop shreds the slot's leader did not sign:
 

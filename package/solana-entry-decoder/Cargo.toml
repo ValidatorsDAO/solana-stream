@@ -10,7 +10,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-solana-entry = { version = "=4.4.1", features = ["agave-unstable-api"] }
+solana-entry = { version = "=4.4.2", features = ["agave-unstable-api"] }
 solana-transaction = { version = "5.0.0", features = ["serde", "wincode"] }
 solana-hash = { version = "4.6.0", features = ["serde"] }
 wincode = "0.6.1"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Rust workspace and native entry decoder source now use the Agave 4.4.2 stable patch. The SDK's differential tests compare against the matching 4.4.2 ledger. Rust SDK 5.2.0 was published with 4.4.1. Standalone starters with exact 4.4.1 RPC pins continue to consume the published SDK; these pins must be promoted together in a later release. [Wire compatibility and upstream changes](docs/transaction-v1.md#yellowstone-wire-compatibility).
+
 - The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
 - The maintained trade starter can restore positions using an operator-supplied paginated discovery adapter with finalized point reads. Configure it before moving to an RPC backend that removes the v4 account scans. [Position restore](temp-release/trade-app/README.md#position-restore).
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
