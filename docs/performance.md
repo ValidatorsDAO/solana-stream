@@ -12,6 +12,19 @@ These results describe **separate local benchmarks**, not a single end-to-end sp
 
 ## Agave 4.5 audit
 
+### UDP observations and erasure recovery
+
+Two release binaries replayed the same signed Agave slot with two FEC sets. Each ordered replay yielded one transaction. With four data shards missing per set, surviving data reversed and a duplicate included, the baseline delivered 0/128 transactions and the candidate delivered 128/128. Both delivered 128/128 on ordered input and 896/896 in the loopback test.
+
+| Captured replay, first matched process pair | Rust 5.0 baseline | Candidate |
+| --- | ---: | ---: |
+| Ordered internal packet handling p50/p95/p99/p99.9 (µs) | 0.458 / 7.000 / 4,030 / 20,097 | 0.417 / 4.833 / 4,340 / 25,123 |
+| Loss/reordering internal p50/p95/p99/p99.9 (µs) | 0.792 / 19.167 / 8,028 / 39,946 | 0.791 / 454.833 / 20,117 / 101,055 |
+| Loopback first send to first decoded transaction p50/p95/p99/p99.9 (ms) | 67.7 / 487.8 / 992.9 / 1,904.8 | 26.0 / 219.2 / 325.4 / 738.5 |
+| Allocations per ordered / loss datagram | 1.84 / 3.26 | 1.86 / 5.11 |
+
+Concurrent native builds affected timing on this Apple M2 Max. Across two runs per binary, ordered throughput ranges overlapped (1,622–7,239 vs 3,082–6,729 datagrams/s). Loss now incurs reconstruction work. The baseline did less work and delivered no transaction on that input. A separate reverse-order slot-assembly measurement recorded 757 → 118 allocations per slot. Recovery from exactly 32 independent shards avoided a second parity pass. With 16 data shards missing this reduced CPU time from 1,474 to 1,076 µs per FEC relative to the initial implementation in the PR. [Full results, fixtures and reproduction commands](https://github.com/ValidatorsDAO/solana-stream/pull/150)
+
 ### Transaction watcher
 
 The built-in Pump.fun mint finder used Base58 formatting to test whether a candidate mint was the System Program address. Comparing the binary public keys removes that conversion. The same code path now recognizes the canonical Token-2022 program ID. Custom mint finders retain their callback behavior.
