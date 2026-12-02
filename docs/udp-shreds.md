@@ -163,3 +163,9 @@ The pump.fun-oriented sample uses these log symbols: `🎯` program match, `🐣
 ## Source and further reading
 
 [UDP sample README](../client/shreds-udp-rs/README.md) · [Standalone starter](../temp-release/shreds-udp-rs/README.md) · [Rust 5.0 migration](migration-v5.md) · [SDK crate](../crate/solana-stream-sdk/README.md)
+
+### Optional block-time latency monitor
+
+With `enable_latency_monitor`, the SDK samples the wall-clock observation time of the first data shred accepted for insertion in each slot. A rolling set of 128 distinct observed slots suppresses duplicates and reordered shreds. SDK sampling admits up to 128 pending slots and skips new samples while full. The previous monitor retained a timestamp and placeholder string for every data shred. The public `TransactionsBySlot` map still accepts application-supplied timestamps. The monitor reports each fresh timestamp present when a slot's block time arrives.
+
+Every 420 ms after the previous poll finishes, the monitor expires samples older than 60 seconds and selects up to four slots in round-robin order for block-time lookup. It retries pending slots on later polls. At most two RPC lookups run concurrently per shared block-time cache. The adjusted latency uses the local observation time minus the estimated block time (one-second resolution), subtracts 500 ms and clamps at zero. The moving average covers the latest 420 reported samples. This metric includes clock offset and block-time estimation. Measure receipt-to-decode latency separately with a monotonic clock.
