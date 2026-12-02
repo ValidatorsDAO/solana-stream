@@ -143,8 +143,8 @@ All contributors must adhere to our [Contributor Covenant](https://github.com/Va
 
 Run the **Native Shreds package** workflow manually on the candidate commit.
 Each Linux and macOS runner builds and loads its own packed addon on Node 24.
-The Linux release builds use the repository's Zig toolchain with the GNU 2.17
-ABI target. The assembly job compares the generated JS loaders and types,
+Linux release binaries target glibc 2.17. The workflow uses Zig for x64
+and native GNU ld in manylinux2014 for ARM64. The assembly job compares the generated JS loaders and types,
 combines the four binaries, and opens a loopback gRPC stream through the
 combined npm tarball. Download the `shreds-npm-tarball` artifact for release.
 Publish the native package before publishing a TypeScript SDK that depends on

@@ -49,7 +49,7 @@ jobs:
           workspaces: package/solana-shreds-client
       - run: pnpm install --frozen-lockfile
       - name: Install Zig 0.15.2 for portable GNU release artifacts
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'workflow_dispatch'
         run: |
           case "$(uname -m)" in
             x86_64) sha=02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239 ;;
@@ -65,10 +65,22 @@ jobs:
       - name: Load the packed release build with Node and consume a loopback stream
         working-directory: package/solana-shreds-client
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux && "$(uname -m)" == x86_64 ]]; then
             pnpm exec node ../../scripts/build-native-linux.mjs "$(rustc -vV | sed -n 's/^host: //p')"
           else
             pnpm exec napi build --platform --release dist
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux && "$(uname -m)" == aarch64 ]]; then
+            # Reuse the native build's JS/types and resolved lockfile. Build the binary
+            # against glibc 2.17 with GNU ld, which supports rustc's Cortex-A53 erratum fix.
+            mkdir -p "$RUNNER_TEMP/arm-portable"
+            docker run --rm --user "$(id -u):$(id -g)" \
+              -v "$GITHUB_WORKSPACE:/src:ro" -v "$(rustc --print sysroot):/rust:ro" \
+              -v "$RUNNER_TEMP/arm-portable:/out" -w /src \
+              -e CARGO_HOME=/out/cargo -e CARGO_TARGET_DIR=/out/target -e HOME=/out \
+              quay.io/pypa/manylinux2014_aarch64@sha256:d89ab181c09f5a25372e3c4afa0e2d08e17f0a9feb5d94d94194b5fd9f5dcace \
+              bash -ec 'export PATH="/rust/bin:$PATH"; test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.17"; cargo build --locked --release --manifest-path package/solana-shreds-client/Cargo.toml'
+            cp "$RUNNER_TEMP/arm-portable/target/release/libsolana_shreds_client.so" dist/index.linux-arm64-gnu.node
           fi
           pnpm pack --pack-destination "$RUNNER_TEMP"
           tar -xf "$RUNNER_TEMP"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
