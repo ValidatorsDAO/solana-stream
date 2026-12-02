@@ -96,6 +96,7 @@ fn agave_fec_recovery_reproduces_data_and_leader_proofs() {
         }
         // Overspecified, reordered input includes an extra independent parity check.
         assert_eq!(recover_fec_set(shreds.iter().rev()).unwrap(), shreds[..32]);
+        assert_eq!(recover_fec_set(&shreds[4..37]).unwrap(), shreds[..32]);
         assert!(recover_fec_set(&shreds[..31]).is_err());
         assert!(recover_fec_set(shreds[..32].iter().chain([&shreds[0]])).is_err());
         let (_, other) = fixtures(10, last_in_slot, false);

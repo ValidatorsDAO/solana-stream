@@ -703,6 +703,42 @@ impl ShredsUdpState {
         Some(ready_batch(self, shreds).await)
     }
 
+    /// Finish all FEC sets making up a successfully decoded component.
+    pub async fn complete_segment(&self, ready: &ShredReadyBatch) {
+        self.finish_segment(ready, true).await;
+    }
+
+    /// Suppress all FEC sets making up a component that failed to decode.
+    pub async fn suppress_segment(&self, ready: &ShredReadyBatch) {
+        self.finish_segment(ready, false).await;
+    }
+
+    async fn finish_segment(&self, ready: &ShredReadyBatch, success: bool) {
+        let mut batches = self.shred_buffer.lock().await;
+        let mut recent = self.recent.lock().await;
+        let now = Instant::now();
+        let mut previous = None;
+        for shred in &ready.shreds {
+            let key = FecKey {
+                slot: shred.slot(),
+                version: shred.version(),
+                fec_set: shred.fec_set_index(),
+            };
+            if previous == Some(key) {
+                continue;
+            }
+            previous = Some(key);
+            if let Some(batch) = batches.entries.remove(&key) {
+                batches.resident -= batch.buffered();
+            }
+            if !success {
+                recent.suppressed.mark(key, now, self.suppressed_ttl);
+            } else if matches!(ready.source, ShredSource::Data) {
+                recent.completed.mark(key, now, self.completed_ttl);
+            }
+        }
+    }
+
     pub async fn remove_batch(&self, key: &FecKey) {
         let mut buf = self.shred_buffer.lock().await;
         if let Some(batch) = buf.entries.remove(key) {
@@ -1675,25 +1711,8 @@ async fn process_ready_batch(
     watch_cfg: Arc<ProgramWatchConfig>,
 ) -> ReadyBatchOutcome {
     let metrics = state.metrics();
-    let ShredReadyBatch {
-        key,
-        shreds,
-        status,
-        source,
-    } = ready;
-    let segment_keys: Vec<FecKey> = shreds
-        .iter()
-        .map(|shred| shred.fec_set_index())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(|fec_set| FecKey {
-            slot: key.slot,
-            version: key.version,
-            fec_set,
-        })
-        .collect();
-
-    match deshred_shreds_to_component(&shreds) {
+    let key = ready.key;
+    match deshred_shreds_to_component(&ready.shreds) {
         Ok(BlockComponentPayload::Entries(entries)) => {
             let txs: Vec<&VersionedTransaction> =
                 entries.iter().flat_map(|e| e.transactions.iter()).collect();
@@ -1727,14 +1746,7 @@ async fn process_ready_batch(
                 );
             }
 
-            for segment_key in &segment_keys {
-                state.remove_batch(segment_key).await;
-            }
-            if matches!(source, ShredSource::Data) {
-                for segment_key in segment_keys {
-                    state.mark_completed(segment_key).await;
-                }
-            }
+            state.complete_segment(&ready).await;
             ReadyBatchOutcome::Entries(entries.len())
         }
         Ok(BlockComponentPayload::BlockMarker { kind, marker }) => {
@@ -1747,14 +1759,7 @@ async fn process_ready_batch(
                 None => info!("block marker slot={} kind={:?}", key.slot, kind),
             }
 
-            for segment_key in &segment_keys {
-                state.remove_batch(segment_key).await;
-            }
-            if matches!(source, ShredSource::Data) {
-                for segment_key in segment_keys {
-                    state.mark_completed(segment_key).await;
-                }
-            }
+            state.complete_segment(&ready).await;
             ReadyBatchOutcome::Marker(kind)
         }
         Err(e) => {
@@ -1770,17 +1775,14 @@ async fn process_ready_batch(
                     "deshred failed for slot {} fec_set {}: {}",
                     key.slot, key.fec_set, e
                 );
-                if let Some(st) = status {
+                if let Some(st) = &ready.status {
                     error!(
                         "deshred context {}",
-                        format_status(key.slot, key.version, key.fec_set, &st)
+                        format_status(key.slot, key.version, key.fec_set, st)
                     );
                 }
             }
-            for segment_key in &segment_keys {
-                state.remove_batch(segment_key).await;
-                state.mark_suppressed(*segment_key).await;
-            }
+            state.suppress_segment(&ready).await;
             ReadyBatchOutcome::Failed
         }
     }
@@ -3123,6 +3125,63 @@ mod tests {
             !matches!(insert().await, ShredInsertOutcome::Skipped),
             "a shred must be accepted once the completed entry is older than its TTL"
         );
+    }
+
+    #[tokio::test]
+    async fn segment_cleanup_covers_every_fec_in_the_component() {
+        let agave = Shredder::new(8, 7, 0, 42).unwrap();
+        let data: Vec<_> = agave
+            .make_merkle_shreds_from_entries(
+                &Keypair::new(),
+                &vec![Entry::new(&Hash::default(), 1, vec![]); 2000],
+                true,
+                Hash::default(),
+                0,
+                0,
+                &ReedSolomonCache::default(),
+                &mut ProcessShredsStats::default(),
+            )
+            .into_iter()
+            .map(from_ledger)
+            .filter(Shred::is_data)
+            .collect();
+        let fec_count = data.len() / shred::DATA_SHREDS_PER_FEC_BLOCK;
+        assert!(fec_count > 1);
+        for success in [true, false] {
+            let cfg = ShredsUdpConfig::default();
+            let state = ShredsUdpState::new_with_validation(&cfg, ShredValidation::default());
+            let policy = DeshredPolicy {
+                require_code_match: false,
+            };
+            let mut ready = None;
+            for s in &data {
+                let raw = UdpDatagram {
+                    payload: s.payload().to_vec(),
+                    received_at: Instant::now(),
+                    from: "127.0.0.1:8001".parse().unwrap(),
+                };
+                let decoded = decode_udp_datagram(&raw, &state, &cfg).await.unwrap();
+                if let ShredInsertOutcome::Ready(segment) =
+                    insert_shred(decoded, &raw, &state, &cfg, &policy).await
+                {
+                    ready = Some(segment);
+                }
+            }
+            let ready = ready.unwrap();
+            if success {
+                state.complete_segment(&ready).await;
+            } else {
+                state.suppress_segment(&ready).await;
+            }
+            assert_eq!(state.shred_buffer.lock().await.resident, 0);
+            let recent = state.recent.lock().await;
+            let history = if success {
+                &recent.completed
+            } else {
+                &recent.suppressed
+            };
+            assert_eq!(history.entries.len(), fec_count);
+        }
     }
 
     #[test]

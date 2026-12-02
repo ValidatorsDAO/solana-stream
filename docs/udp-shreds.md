@@ -16,6 +16,7 @@ Use a sender that can forward Solana shreds to your listener's reachable IP and 
 git clone https://github.com/ValidatorsDAO/solana-stream.git
 cd solana-stream
 export SOLANA_RPC_ENDPOINT=https://api.mainnet-beta.solana.com
+export SHREDS_UDP_FIXED_FEC_FROM=404352000 # mainnet fixed-FEC effective slot
 cargo run -p shreds-udp-rs --bin generic_logger
 ```
 
@@ -95,7 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 ```rust
 use solana_stream_sdk::shreds_udp::{
     collect_watch_events, decode_udp_datagram, deshred_shreds_to_component, insert_shred,
-    DeshredPolicy, ShredInsertOutcome, ShredSource, ShredsUdpConfig, ShredsUdpState,
+    DeshredPolicy, ShredInsertOutcome, ShredsUdpConfig, ShredsUdpState,
 };
 use solana_stream_sdk::txn::{ProgramWatchConfig, SplTokenMintFinder};
 use solana_stream_sdk::{BlockComponentPayload, UdpShredReceiver};
@@ -119,26 +120,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             if let ShredInsertOutcome::Ready(ready) =
                 insert_shred(decoded, &datagram, &state, &cfg, &policy).await
             {
-                match deshred_shreds_to_component(&ready.shreds) {
-                    Ok(BlockComponentPayload::Entries(entries)) => {
-                        let txs: Vec<_> =
-                            entries.iter().flat_map(|e| e.transactions.iter()).collect();
-                        let _hits =
-                            collect_watch_events(ready.key.slot, &txs, watch_cfg.as_ref(), 0);
+                let (slot, version) = (ready.key.slot, ready.key.version);
+                let mut next = Some(ready);
+                while let Some(ready) = next {
+                    match deshred_shreds_to_component(&ready.shreds) {
+                        Ok(BlockComponentPayload::Entries(entries)) => {
+                            let txs: Vec<_> =
+                                entries.iter().flat_map(|e| e.transactions.iter()).collect();
+                            let _hits = collect_watch_events(slot, &txs, watch_cfg.as_ref(), 0);
+                            state.complete_segment(&ready).await;
+                        }
+                        Ok(BlockComponentPayload::BlockMarker { kind, .. }) => {
+                            println!("slot {slot} block marker {kind:?}");
+                            state.complete_segment(&ready).await;
+                        }
+                        Err(_) => state.suppress_segment(&ready).await,
                     }
-                    Ok(BlockComponentPayload::BlockMarker { kind, .. }) => {
-                        // An Alpenglow block marker (UpdateParent, BlockFooter, ...), not transactions.
-                        println!("slot {} block marker {:?}", ready.key.slot, kind);
-                    }
-                    Err(_) => {
-                        state.remove_batch(&ready.key).await;
-                        state.mark_suppressed(ready.key).await;
-                        continue;
-                    }
-                }
-                state.remove_batch(&ready.key).await;
-                if matches!(ready.source, ShredSource::Data) {
-                    state.mark_completed(ready.key).await;
+                    next = state.next_ready_segment(slot, version).await;
                 }
             }
         }

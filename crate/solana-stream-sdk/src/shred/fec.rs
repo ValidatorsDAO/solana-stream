@@ -159,8 +159,7 @@ pub fn recover_fec_set<'a>(
         code_variant.proof_size(),
         resigned,
     )?;
-    // Reconstruct in the final payload buffers. Only missing data needs decoding;
-    // regenerate *all* parity so that extra received coding shards cannot affect the result.
+    // Reconstruct in the final payload buffers.
     let mut payloads: Vec<_> = (0..TOTAL)
         .map(|pos| {
             let coding = pos >= DATA;
@@ -195,7 +194,8 @@ pub fn recover_fec_set<'a>(
             bytes
         })
         .collect();
-    if received[..DATA].contains(&None) {
+    let missing_data = received[..DATA].contains(&None);
+    if missing_data {
         let mut shards: Vec<_> = payloads
             .iter_mut()
             .enumerate()
@@ -208,22 +208,32 @@ pub fn recover_fec_set<'a>(
                 (&mut bytes[span], received[pos].is_some())
             })
             .collect();
+        if count == DATA {
+            // Any 32 distinct shards define a unique codeword. Compute only the
+            // missing parity and check the whole committed tree below.
+            CODEC.reconstruct(&mut shards).map_err(|_| bad.clone())?;
+        } else {
+            CODEC
+                .reconstruct_data(&mut shards)
+                .map_err(|_| bad.clone())?;
+        }
+    }
+    if !missing_data || count > DATA {
+        // With extra supplied shards, reconstruct_data can ignore some parity.
+        // Re-encode every parity row and compare the received bytes below.
+        let (data, parity) = payloads.split_at_mut(DATA);
+        let data: Vec<_> = data
+            .iter()
+            .map(|p| &p[SIZE_OF_SIGNATURE..data_end])
+            .collect();
+        let mut parity: Vec<_> = parity
+            .iter_mut()
+            .map(|p| &mut p[SIZE_OF_CODING_SHRED_HEADERS..code_end])
+            .collect();
         CODEC
-            .reconstruct_data(&mut shards)
+            .encode_sep(&data, &mut parity)
             .map_err(|_| bad.clone())?;
     }
-    let (data, parity) = payloads.split_at_mut(DATA);
-    let data: Vec<_> = data
-        .iter()
-        .map(|p| &p[SIZE_OF_SIGNATURE..data_end])
-        .collect();
-    let mut parity: Vec<_> = parity
-        .iter_mut()
-        .map(|p| &mut p[SIZE_OF_CODING_SHRED_HEADERS..code_end])
-        .collect();
-    CODEC
-        .encode_sep(&data, &mut parity)
-        .map_err(|_| bad.clone())?;
 
     // Binary heap layout: leaves occupy [64,128); the root is at 1.
     let mut tree: [Hash; 2 * TOTAL] = std::array::from_fn(|_| Hash::default());
