@@ -11,7 +11,7 @@ use solana_signature::Signature;
 use solana_transaction::versioned::VersionedTransaction;
 
 const TOKEN_PROGRAM_ID: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
-const TOKEN_2022_PROGRAM_ID: &str = "TokenzQdBNbLqPjhAG8cHpQdV3ESy1dpeBeXcAD9fQg";
+const TOKEN_2022_PROGRAM_ID: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const DEFAULT_PUMPFUN_PROGRAM_ID: &str = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 const PUMPFUN_CREATE_DISC: [u8; 8] = [0x18, 0x1e, 0xc8, 0x28, 0x05, 0x1c, 0x07, 0x77];
 const PUMPFUN_CREATE_V2_DISC: [u8; 8] = [0xd6, 0x90, 0x4c, 0xec, 0x5f, 0x8b, 0x31, 0xb4];
@@ -122,13 +122,7 @@ pub fn parse_pubkeys(raw: Option<&str>, defaults: &[&str]) -> Vec<Pubkey> {
 }
 
 pub fn default_token_program_ids() -> Vec<Pubkey> {
-    parse_pubkeys(
-        None,
-        &[
-            TOKEN_PROGRAM_ID,
-            TOKEN_2022_PROGRAM_ID, //
-        ],
-    )
+    parse_pubkeys(None, &[TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID])
 }
 
 pub fn is_vote_transaction(tx: &VersionedTransaction) -> bool {
@@ -195,7 +189,7 @@ pub fn extract_mint_accounts(
         let Some(tag) = ix.data.first() else {
             continue;
         };
-        // Token program: 0 InitializeMint, 7 MintTo, 14 InitializeMint2, 20 InitializeMintCloseAuthority
+        // Token program: 0 InitializeMint, 7 MintTo, 14 MintToChecked, 20 InitializeMint2
         if matches!(tag, 0 | 7 | 14 | 20) {
             if let Some(mint_idx) = ix.accounts.first() {
                 if let Some(mint) = keys.get(*mint_idx as usize) {
@@ -287,8 +281,7 @@ impl PumpfunAccountMintFinder {
 }
 
 fn is_system_id(pk: &Pubkey) -> bool {
-    // Avoid depending on solana_sdk::system_program in this build profile.
-    pk.to_string() == "11111111111111111111111111111111"
+    solana_sdk_ids::system_program::check_id(pk)
 }
 
 impl MintFinder for PumpfunAccountMintFinder {
@@ -527,4 +520,39 @@ pub fn default_detailers_from_programs(
         }
     }
     vec![Arc::new(PumpfunDetailer::new(pumpfun_ids))]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use solana_message::{compiled_instruction::CompiledInstruction, Message};
+
+    #[test]
+    fn watches_the_token_2022_program_and_skips_system_mints() {
+        let program = Pubkey::from_str_const("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+        let mint = Pubkey::new_from_array([7; 32]);
+        let config = ProgramWatchConfig::new(vec![], vec![mint]);
+        let tx = VersionedTransaction {
+            signatures: vec![],
+            message: VersionedMessage::Legacy(Message {
+                account_keys: vec![mint, program],
+                instructions: vec![CompiledInstruction {
+                    program_id_index: 1,
+                    accounts: vec![0],
+                    data: vec![20],
+                }],
+                ..Message::default()
+            }),
+        };
+        let hit = detect_program_hit(&tx, &config).unwrap();
+        assert_eq!(
+            hit.mints,
+            vec![MintInfo {
+                mint,
+                label: Some("spl-token")
+            }]
+        );
+        assert!(is_system_id(&solana_sdk_ids::system_program::id()));
+        assert!(!is_system_id(&mint));
+    }
 }

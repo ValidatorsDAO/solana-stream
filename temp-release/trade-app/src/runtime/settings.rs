@@ -15,6 +15,7 @@ pub struct Settings {
     /// Separate RPC endpoint for sending transactions (optional).
     /// Falls back to `rpc_endpoint` when not set.
     pub send_rpc_endpoint: String,
+    pub position_discovery_url: Option<String>,
     pub api_port: u16,
     /// Optional Discord webhook URL for notifications.
     pub webhook_url: Option<String>,
@@ -81,6 +82,9 @@ impl Settings {
             x_token,
             rpc_endpoint,
             send_rpc_endpoint,
+            position_discovery_url: env::var_os("POSITION_DISCOVERY_URL")
+                .map(|url| url.into_string().map_err(|_| anyhow::anyhow!("Invalid POSITION_DISCOVERY_URL")))
+                .transpose()?,
             api_port,
             webhook_url,
             api_token,
