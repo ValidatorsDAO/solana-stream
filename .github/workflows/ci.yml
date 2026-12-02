@@ -141,9 +141,17 @@ jobs:
       - name: Load the source-built addon and decode signed wire fixtures
         working-directory: package/solana-entry-decoder
         run: |
-          cargo build
+          receipt="$RUNNER_TEMP/entry-decoder-dependencies"
+          bash ../../scripts/native-build-receipt.sh resolve "$receipt" debug
+          cargo build --locked
           cp target/debug/libsolana_entry_decoder.so "$RUNNER_TEMP/entry-decoder.node"
           SOLANA_ENTRY_DECODER_BINDING="$RUNNER_TEMP/entry-decoder.node" node --test test/decode.test.cjs
+          bash ../../scripts/native-build-receipt.sh bind "$receipt" "$RUNNER_TEMP/entry-decoder.node"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: entry-decoder-ci-debug-dependencies
+          path: ${{ runner.temp }}/entry-decoder-dependencies/
+          if-no-files-found: error
 
   rust:
     name: Rust workspace

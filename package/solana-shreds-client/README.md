@@ -127,5 +127,12 @@ Linux release binaries target glibc 2.17. The workflow uses Zig for x64
 and native GNU ld in manylinux2014 for ARM64. The assembly job compares the generated JS loaders and types,
 combines the four binaries, and opens a loopback gRPC stream through the
 combined npm tarball. Download the `shreds-npm-tarball` artifact for release.
+Keep the separate `shreds-build-dependencies` artifact from the same run. Its
+`npm-tarball.sha256` identifies that exact tarball. Each platform directory
+includes the standalone Cargo.lock, target-specific normal and build dependency
+tree with active features, Rust compiler information, and the SHA-256 of the
+tested binary. The assembly job compares each digest with the file extracted
+from the final tarball. These records describe the Cargo build inputs. Native
+system libraries and symbol-level link analysis are outside their scope.
 Publish the native package before publishing a TypeScript SDK that depends on
 its new version. [Native package workflow](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/native-shreds.yml)

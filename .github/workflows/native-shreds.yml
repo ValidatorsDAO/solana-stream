@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/native-shreds.yml'
       - 'package/solana-shreds-client/**'
+      - 'scripts/native-build-receipt.sh'
       - 'crate/solana-stream-sdk/**'
       - 'Cargo.toml'
       - 'pnpm-lock.yaml'
@@ -15,6 +16,7 @@ on:
     paths:
       - '.github/workflows/native-shreds.yml'
       - 'package/solana-shreds-client/**'
+      - 'scripts/native-build-receipt.sh'
       - 'crate/solana-stream-sdk/**'
       - 'Cargo.toml'
       - 'pnpm-lock.yaml'
@@ -65,6 +67,8 @@ jobs:
       - name: Load the packed release build with Node and consume a loopback stream
         working-directory: package/solana-shreds-client
         run: |
+          receipt="$RUNNER_TEMP/shreds-host/dependencies"
+          bash ../../scripts/native-build-receipt.sh resolve "$receipt" release
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux && "$(uname -m)" == x86_64 ]]; then
             pnpm exec node ../../scripts/build-native-linux.mjs "$(rustc -vV | sed -n 's/^host: //p')"
           else
@@ -85,12 +89,18 @@ jobs:
           pnpm pack --pack-destination "$RUNNER_TEMP"
           tar -xf "$RUNNER_TEMP"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
           node bench/stream.cjs "$RUNNER_TEMP/package" 256 64 8
+          binaries=("$RUNNER_TEMP"/package/dist/*.node)
+          test "${#binaries[@]}" -eq 1
+          bash ../../scripts/native-build-receipt.sh bind "$receipt" "${binaries[0]}"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            cp "$RUNNER_TEMP"/package/dist/index.{js,d.ts} "${binaries[0]}" "$RUNNER_TEMP/shreds-host/"
+          fi
       - name: Keep the tested native files for release assembly
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shreds-${{ matrix.os }}
-          path: package/solana-shreds-client/dist/
+          path: ${{ runner.temp }}/shreds-host/
           if-no-files-found: error
       - name: Check out the comparison revision
         if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request'
@@ -134,7 +144,7 @@ jobs:
         working-directory: package/solana-shreds-client
         run: |
           set -euo pipefail
-          mkdir -p dist "$RUNNER_TEMP/tarball"
+          mkdir -p dist "$RUNNER_TEMP/tarball" "$RUNNER_TEMP/receipts"
           cp "$RUNNER_TEMP/native/shreds-ubuntu-24.04"/index.{js,d.ts} dist/
           for item in 'ubuntu-24.04 linux-x64-gnu' 'ubuntu-24.04-arm linux-arm64-gnu' 'macos-26 darwin-arm64' 'macos-26-intel darwin-x64'; do
             read -r os platform <<< "$item"
@@ -142,12 +152,34 @@ jobs:
             cmp dist/index.js "$dir/index.js"
             cmp dist/index.d.ts "$dir/index.d.ts"
             cp "$dir/index.$platform.node" dist/
+            cp -R "$dir/dependencies" "$RUNNER_TEMP/receipts/$platform"
           done
           pnpm pack --pack-destination "$RUNNER_TEMP/tarball"
           tar -xf "$RUNNER_TEMP/tarball"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
           node bench/stream.cjs "$RUNNER_TEMP/package" 1024 256 16
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          # Each digest must describe the corresponding binary in the final npm tarball.
+          cd "$RUNNER_TEMP/package/dist"
+          for receipt in "$RUNNER_TEMP"/receipts/*; do
+            platform="${receipt##*/}"
+            sha256sum "index.$platform.node" | cmp - "$receipt/binary.sha256"
+          done
+          cd "$RUNNER_TEMP/tarball"
+          sha256sum *.tgz > "$RUNNER_TEMP/receipts/npm-tarball.sha256"
+      - id: tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shreds-npm-tarball
           path: ${{ runner.temp }}/tarball/*.tgz
           if-no-files-found: error
+      - id: receipts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shreds-build-dependencies
+          path: ${{ runner.temp }}/receipts/
+          if-no-files-found: error
+      - name: Link the tested npm tarball and its build records
+        env:
+          TARBALL_URL: ${{ steps.tarball.outputs.artifact-url }}
+          RECEIPTS_URL: ${{ steps.receipts.outputs.artifact-url }}
+        run: |
+          echo "[npm tarball]($TARBALL_URL) · [Per-target build dependencies and digests]($RECEIPTS_URL)" >> "$GITHUB_STEP_SUMMARY"
