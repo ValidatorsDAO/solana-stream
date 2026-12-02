@@ -2,6 +2,8 @@
 
 Minimal Rust client that listens for Shredstream over **UDP** and prints signal-first logs. No heartbeat required—just point your sender to the bound `ip:port`.
 
+This standalone template uses the published SDK and its existing receiver constructor. To try the unreleased `data-only` mode, run the workspace receiver as shown in [Choose a recovery mode](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#choose-a-recovery-mode). Setting that environment variable on this template will not switch its mode.
+
 ## Quick start
 
 This template uses `solana-stream-sdk` 5.0 with its `udp` feature, which decodes shreds

@@ -71,6 +71,8 @@ If you have a UDP Shreds source, set the listener in [`settings.jsonc`](client/s
 cargo run -p shreds-udp-rs --bin generic_logger
 ```
 
+The workspace receiver defaults to erasure recovery for coverage. To prioritize first observations across multiple feeds, set `SHREDS_UDP_RECOVERY_MODE=data-only` and accept that gaps may cost detections. See [choosing a recovery mode](docs/udp-shreds.md#choose-a-recovery-mode) for the trade-off and version availability.
+
 This is a **listener**, not a data-source simulator; output requires incoming packets. The [UDP integration guide](docs/udp-shreds.md) covers configuration, assembly, custom handlers, and signature verification.
 
 ## Built for streaming applications

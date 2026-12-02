@@ -44,23 +44,15 @@ This SDK provides a simple and efficient way to connect to Shredstream service a
 - **Error Handling** - Comprehensive error types with proper error propagation
 - **Streaming** - Efficient streaming of Solana entries and transactions
 
-## UDP Shreds (Fastest Observation Layer)
+## UDP Shreds
 
-If you have **ERPC Dedicated Shreds**, you can forward raw Shreds over UDP to your own listener.
-This is Solana’s fastest observation layer—before Geyser gRPC and far ahead of RPC/WebSocket.
-The SDK includes a simple Rust sample; use the `generic_logger` binary to watch any program of your choice.
+A dedicated UDP feed lets an application observe Solana entries before execution. Which feed delivers a particular transaction first depends on packet arrival order, loss and receiver load.
 
-### Why this is the fastest path
+Use `data-only` when racing other feeds and a missed transaction is preferable to delaying the next observation for erasure recovery. Use `recover` when you want to detect more transactions from this feed and can spend receive-loop CPU time reconstructing missing data. Ready original data takes the direct path in both modes. Applications that need a confirmed outcome must check commitment downstream.
 
-- Shreds arrive first: validator-to-validator Shreds land before Geyser gRPC or RPC/WebSocket,
-  so latency-critical flows see events earliest.
-- UDP keeps overhead tiny: no connection setup, retransmit, or ordering; matches the on-wire
-  format between validators.
-- Trade-off: pre-finalization data can be missing/out-of-order/failed—handle that as part of the
-  speed bargain.
-- The optional latency monitor samples the first accepted data shred per slot and bounds pending slots and concurrent RPC lookups. See [UDP monitoring](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#optional-block-time-latency-monitor).
+The repository version adds this selector; the published Rust SDK 5.1.0 uses recovery. [Receiver modes and examples](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#choose-a-recovery-mode)
 
-Note: the shared Shreds gRPC endpoint runs over TCP, so it’s slower than UDP Shreds.
+The optional latency monitor samples the first accepted data shred per slot and bounds pending slots and concurrent RPC lookups. [UDP monitoring](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#optional-block-time-latency-monitor)
 
 ### Try it with Solana Stream SDK
 
