@@ -6,6 +6,7 @@
 
 - Rust `solana-stream-sdk` **5.1.0** release candidate adds fixed 32:32 erasure recovery, effective-slot shred validation policies and a way to drain ready segments after reordered arrivals. Existing observation mode still exposes complete data before coding parity is available. See [UDP activation, recovery and authentication](docs/udp-shreds.md).
 - Verified signed Transaction v1 decoding across Rust, Node and the stream representations at 64, 65, 96 and 97 accounts. The Agave version and SIMD-0596 gate determine execution validity. See [the compatibility matrix and upstream client limits](docs/transaction-v1.md).
+- The optional UDP block-time monitor samples the first accepted data shred per slot and bounds its RPC backlog. The reported average now describes a bounded sample of slots.
 - Corrected the Token-2022 ID in the Rust default mint watcher. The built-in Pump.fun finder and detailer compare binary System Program keys, avoiding Base58 formatting for each candidate mint.
 - The Shreds native client **2.0.1** release candidate removes per-byte intermediate JSON values while retaining the existing Node callback format. The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
 - The maintained trade starter can restore positions using an operator-supplied paginated discovery adapter with finalized point reads. Configure it before moving to an RPC backend that removes the v4 account scans. [Position restore](temp-release/trade-app/README.md#position-restore).

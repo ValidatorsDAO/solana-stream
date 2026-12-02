@@ -25,6 +25,8 @@ Two release binaries replayed the same signed Agave slot with two FEC sets. Each
 
 Concurrent native builds affected timing on this Apple M2 Max. Across two runs per binary, ordered throughput ranges overlapped (1,622–7,239 vs 3,082–6,729 datagrams/s). Loss now incurs reconstruction work. The baseline did less work and delivered no transaction on that input. A separate reverse-order slot-assembly measurement recorded 757 → 118 allocations per slot. Recovery from exactly 32 independent shards avoided a second parity pass. With 16 data shards missing this reduced CPU time from 1,474 to 1,076 µs per FEC relative to the initial implementation in the PR. [Full results, fixtures and reproduction commands](https://github.com/ValidatorsDAO/solana-stream/pull/150)
 
+The optional UDP block-time monitor now samples the first accepted data shred for a slot. In a 65,536-observation test interleaving eight slots, SDK-owned timestamp records fell from 65,536 to eight and placeholder string capacity from 983,040 bytes to zero. At most 128 SDK samples wait for an RPC result; the monitor expires old samples, rotates retries and allows two concurrent RPC requests per shared cache. Its moving average now describes sampled slots. This diagnostic uses RPC block time and the local wall clock. The loopback timings above use a monotonic clock. [Latency monitor change](https://github.com/ValidatorsDAO/solana-stream/pull/153)
+
 ### Transaction watcher
 
 The built-in Pump.fun mint finder used Base58 formatting to test whether a candidate mint was the System Program address. Comparing the binary public keys removes that conversion. The same code path now recognizes the canonical Token-2022 program ID. Custom mint finders retain their callback behavior.
