@@ -1,0 +1,57 @@
+name: Native Shreds package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/native-shreds.yml'
+      - 'package/solana-shreds-client/**'
+      - 'crate/solana-stream-sdk/**'
+      - 'Cargo.toml'
+      - 'pnpm-lock.yaml'
+      - 'rust-toolchain.toml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-shreds.yml'
+      - 'package/solana-shreds-client/**'
+      - 'crate/solana-stream-sdk/**'
+      - 'Cargo.toml'
+      - 'pnpm-lock.yaml'
+      - 'rust-toolchain.toml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-shreds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Load packed Shreds addon (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: package/solana-shreds-client
+      - run: pnpm install --frozen-lockfile
+      - name: Load the packed release build with Node and consume a loopback stream
+        working-directory: package/solana-shreds-client
+        run: |
+          pnpm exec napi build --platform --release dist
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          tar -xf "$RUNNER_TEMP"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
+          node bench/stream.cjs "$RUNNER_TEMP/package" 256 64 8

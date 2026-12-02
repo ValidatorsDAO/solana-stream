@@ -14,26 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  shreds-addon:
-    name: Shreds native callback
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: package/solana-shreds-client
-      - name: Exercise the source-built addon on a loopback gRPC stream
-        run: |
-          cargo build --manifest-path package/solana-shreds-client/Cargo.toml
-          cp package/solana-shreds-client/target/debug/libsolana_shreds_client.so "$RUNNER_TEMP/shreds.node"
-          node package/solana-shreds-client/bench/stream.cjs "$RUNNER_TEMP/shreds.node" 256 64 8
-
   endpoints:
     name: ERPC endpoints in docs and templates
     runs-on: ubuntu-latest
