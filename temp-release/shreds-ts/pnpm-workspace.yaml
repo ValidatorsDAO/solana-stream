@@ -4,5 +4,8 @@
 # platform package without its install script, so the script stays off.
 allowBuilds:
   esbuild: false
-minimumReleaseAgeExclude:
-  - '@validators-dao/solana-stream-sdk@4.0.0'
+# The published 4.0.0 wrapper pins native 2.0.0, whose macOS 27 arm64 binary
+# fails to load. Use the ABI-compatible, four-platform 2.0.1 build for this
+# wrapper only. Later wrapper versions resolve their own declared dependency.
+overrides:
+  '@validators-dao/solana-stream-sdk@4.0.0>@validators-dao/solana-shreds-client': 2.0.1
