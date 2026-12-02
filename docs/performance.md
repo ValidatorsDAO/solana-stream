@@ -47,6 +47,8 @@ The loopback harness timestamps a server write and its corresponding JavaScript 
 
 On a single Linux x64 Actions runner, each binary delivered all 8,192 messages in each of three interleaved release runs. Every message carried 8 KiB and the sender allowed 32 outstanding. Each process warmed up on 256 messages. The base delivered 6,965 messages/s and the candidate 23,975. Median run p50/p95/p99/p99.9 went from 2.383/4.370/4.659/4.815 ms to 0.688/1.377/1.513/1.576 ms. Process CPU time fell from 1,356 ms to 523 ms. Peak RSS rose from 75,004 to 76,032 KiB. [Same-runner comparison](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46836938913/job/143307754805)
 
+A candidate ARM64 addon built on macOS 26 also loaded on macOS 27.2 with Node 24.22.3. On the public Shreds example endpoint it delivered 64 messages in 2.388 seconds. The published entry decoder read 1,816 transactions with zero decode errors. The service did not expose a validator version in this subscription.
+
 ### Geyser handler queue
 
 The TypeScript Geyser starter used a bounded waiting queue but started asynchronous handlers without waiting for them. A slow handler could accumulate a promise for every accepted update, and a replay could reach user code while an earlier bank invalidation was pending. The starter now processes returned promises in arrival order, keeps the synchronous drain path, and stops if the control-event reserve is exhausted.
