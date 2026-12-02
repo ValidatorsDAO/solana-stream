@@ -99,3 +99,43 @@ jobs:
             echo "Benchmarking $variant"
             node package/solana-shreds-client/bench/stream.cjs "$RUNNER_TEMP/$variant" 8192 8192 32
           done
+
+  assemble:
+    name: Assemble native npm tarball
+    if: github.event_name == 'workflow_dispatch'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: shreds-*
+          path: ${{ runner.temp }}/native
+      - name: Assemble all four verified binaries behind one loader
+        working-directory: package/solana-shreds-client
+        run: |
+          set -euo pipefail
+          mkdir -p dist "$RUNNER_TEMP/tarball"
+          cp "$RUNNER_TEMP/native/shreds-ubuntu-24.04"/index.{js,d.ts} dist/
+          for item in 'ubuntu-24.04 linux-x64-gnu' 'ubuntu-24.04-arm linux-arm64-gnu' 'macos-26 darwin-arm64' 'macos-26-intel darwin-x64'; do
+            read -r os platform <<< "$item"
+            dir="$RUNNER_TEMP/native/shreds-$os"
+            cmp dist/index.js "$dir/index.js"
+            cmp dist/index.d.ts "$dir/index.d.ts"
+            cp "$dir/index.$platform.node" dist/
+          done
+          pnpm pack --pack-destination "$RUNNER_TEMP/tarball"
+          tar -xf "$RUNNER_TEMP/tarball"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
+          node bench/stream.cjs "$RUNNER_TEMP/package" 1024 256 16
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shreds-npm-tarball
+          path: ${{ runner.temp }}/tarball/*.tgz
+          if-no-files-found: error
