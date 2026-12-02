@@ -10,7 +10,11 @@
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` move to the published SDK 5.0.0 (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and keep it at `=4.4.1`, the version the SDK pins.)
 - `client/shreds-rs`'s README names SDK 5.0, which it builds against in this workspace (it said 4.0). The repository README has a "What's New in v5.0.0 (Rust)" section, says the 16 MiB gRPC windows are in crates.io 5.0.0 and not yet on npm, and its `ShredstreamClient` example targets 5.0.0.
 
-## Rust SDK 5.2.0
+## Rust SDK 5.2.0 - 2026-12-02
+
+Published from commit `a10ee8ee` using crates.io trusted publishing. The registry archive has SHA-256 `06cfeb3082b5604c13686bead74f7133200bbead063b96a31dad7060657c6565`. [Crate](https://crates.io/crates/solana-stream-sdk/5.2.0) · [GitHub Release](https://github.com/ValidatorsDAO/solana-stream/releases/tag/v5.2.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46896119748)
+
+The `slv bot init` UDP starter requires SDK 5.2.0. Both binaries read the selected recovery mode on startup, drain newly ready segments and clean up all FEC sets in each completed component.
 
 - Rust UDP receivers can choose `data-only` for first-observation workloads or keep `recover` for coverage. Both workspace UDP binaries and the high-level runner accept `SHREDS_UDP_RECOVERY_MODE`. See [the configuration guide](docs/udp-shreds.md#choose-a-recovery-mode).
 - In a same-host UDP test with a repair immediately before a healthy transaction, time to decode the following transaction was 17.4 µs p99 in `data-only` mode and 495.3 µs in `recover` mode. Both modes delivered the following transaction in all 2,048 trials. [Conditions and coverage trade-offs](docs/performance.md#what-a-recovery-costs-the-following-transaction).
