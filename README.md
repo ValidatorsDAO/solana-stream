@@ -60,7 +60,7 @@ cp .env.example .env
 cargo run
 ```
 
-For a Rust application, add `solana-stream-sdk = "5.1.0"` to your `Cargo.toml`, then follow the [Shreds example](client/shreds-rs/README.md) or [Geyser example](client/geyser-rs/README.md).
+For a Rust application, add `solana-stream-sdk = "5.2.0"` to your `Cargo.toml`, then follow the [Shreds example](client/shreds-rs/README.md) or [Geyser example](client/geyser-rs/README.md).
 
 ### 3. Rust: receive UDP Shreds
 
@@ -71,7 +71,7 @@ If you have a UDP Shreds source, set the listener in [`settings.jsonc`](client/s
 cargo run -p shreds-udp-rs --bin generic_logger
 ```
 
-The workspace receiver defaults to erasure recovery for coverage. To prioritize first observations across multiple feeds, set `SHREDS_UDP_RECOVERY_MODE=data-only` and accept that gaps may cost detections. See [choosing a recovery mode](docs/udp-shreds.md#choose-a-recovery-mode) for the trade-off and version availability.
+The workspace receiver and standalone UDP starter default to erasure recovery for coverage. To prioritize first observations across multiple feeds, set `SHREDS_UDP_RECOVERY_MODE=data-only` and accept that gaps may cost detections. See [choosing a recovery mode](docs/udp-shreds.md#choose-a-recovery-mode) for the trade-off and version availability.
 
 This is a **listener**, not a data-source simulator; output requires incoming packets. The [UDP integration guide](docs/udp-shreds.md) covers configuration, assembly, custom handlers, and signature verification.
 
@@ -88,11 +88,11 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 
 | Package | Published version (as of 2026-12-02) | Notes |
 | --- | --- | --- |
-| [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/5.1.0) (Rust) | **5.1.0** | Fixed 32:32 FEC recovery and slot-based shred validation. [UDP guide](docs/udp-shreds.md) · [v5 migration](docs/migration-v5.md) |
+| [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/5.2.0) (Rust) | **5.2.0** | Select `data-only` for first observations or `recover` for coverage. Fixed 32:32 recovery was introduced in 5.1.0. [UDP guide](docs/udp-shreds.md) · [v5 migration](docs/migration-v5.md) |
 | [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.0.0** | `4.1.0` is in the repository source but **not yet published to npm**; npm 4.0 does **not** include the new 16 MiB Geyser defaults |
 | [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.0.1) (Node native) | **2.0.1** | Serializes Shreds gRPC entries directly to the existing JSON callback. Includes native binaries for Linux and macOS on x64 and ARM64. |
 
-The packages follow independent version lines. Check the package-registry badges above for newer releases. Rust SDK 5.1.0 requires Rust **1.98.1+**; the repository pins **1.99.1**. TypeScript requires Node.js **22+**.
+The packages follow independent version lines. Check the package-registry badges above for newer releases. Rust SDK 5.2.0 requires Rust **1.98.1+**; the repository pins **1.99.1**. TypeScript requires Node.js **22+**.
 
 ### Important behavior
 

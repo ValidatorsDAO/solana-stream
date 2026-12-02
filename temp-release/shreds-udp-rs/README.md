@@ -2,13 +2,11 @@
 
 Minimal Rust client that listens for Shredstream over **UDP** and prints signal-first logs. No heartbeat required—just point your sender to the bound `ip:port`.
 
-This standalone template uses the published SDK and its existing receiver constructor. To try the unreleased `data-only` mode, run the workspace receiver as shown in [Choose a recovery mode](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#choose-a-recovery-mode). Setting that environment variable on this template will not switch its mode.
+Both receivers read `SHREDS_UDP_RECOVERY_MODE` at startup. Choose `data-only` for a race between feeds when you can tolerate missed transactions and want to keep erasure recovery off the receive loop. Choose `recover` (the default) for broader coverage when enough coding shreds arrive. Full parity checking (`require_code_match: true`) requires `recover`. [Mode selection and measurements](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#choose-a-recovery-mode)
 
 ## Quick start
 
-This template uses `solana-stream-sdk` 5.0 with its `udp` feature, which decodes shreds
-itself: no `solana-ledger`, no `[patch.crates-io]` and no libclang are needed. Rust 1.98.1
-or later.
+This template uses `solana-stream-sdk` 5.2.0 with the `udp` feature and requires Rust 1.98.1 or later. The SDK decodes shreds without `solana-ledger`, a consumer-side `[patch.crates-io]`, or libclang.
 
 The receive loops in `src/main.rs` and `src/bin/generic_logger.rs` do not check that the
 slot's leader signed a shred. To drop shreds the leader did not sign, call
@@ -31,7 +29,7 @@ cargo run
 
 4) Modular pipeline (custom sinks/watchers):
 ```bash
-GENERIC_WATCH_PROGRAM_IDS=YourProgramIdHere cargo run --bin generic_logger
+SHREDS_UDP_RECOVERY_MODE=data-only GENERIC_WATCH_PROGRAM_IDS=YourProgramIdHere cargo run --release --bin generic_logger
 ```
 `generic_logger` shows the layered API (5 layers: `decode_udp_datagram` → `insert_shred` → `deshred_shreds_to_component` → `collect_watch_events` → any sink) with `SplTokenMintFinder` only. `deshred_shreds_to_component` returns either an entry batch or an Alpenglow block marker: entry batches go to `collect_watch_events`, and a block marker is logged by kind (`block marker slot=… kind=UpdateParent`). Leave `GENERIC_WATCH_*` unset to just log slots/entries without pump.fun defaults.
 
@@ -62,7 +60,7 @@ GENERIC_WATCH_PROGRAM_IDS=YourProgramIdHere cargo run --bin generic_logger
 ### Modular hooks for custom watchers/detailers
 - Use `ShredsUdpConfig::watch_config_no_defaults()` or build `ProgramWatchConfig::new(...)` to avoid pump.fun fallbacks.
 - Pipeline building blocks (5 layers): 1) `decode_udp_datagram` (receive/prefilter) → 2) `insert_shred` (FEC buffer) → 3) `deshred_shreds_to_component` (deshred: entry batch or block marker; pass the entries to the next step) → 4) `collect_watch_events` (watcher/detailer) → 5) any sink (log/queue/custom processing).
-- State helpers: `ShredsUdpState::{remove_batch, mark_completed, mark_suppressed}` mirror the default cleanup performed by the one-call handler.
+- After emitting a batch, call `state.complete_segment(&ready)`, then drain `state.next_ready_segment(slot, version)` before receiving another packet. A single shred can unlock multiple components. On decode failure, call `state.suppress_segment(&ready)` to suppress every FEC set in the failed component.
 - Quick-start convenience: `handle_pumpfun_watcher` runs the full pump.fun-oriented stack in one call before you dive into customizations.
 - Sample custom hook: set `SHREDS_UDP_CUSTOM_HOOK=1` to enable the placeholder hook in `main.rs`, then replace its body to push hits to your own sink (queue, RPC call, etc.). `collect_watch_events` delivers structured hits; `pump_min_lamports` continues to filter buys/sells.
 

@@ -1,11 +1,10 @@
 use dotenvy::dotenv;
-use env_logger;
 use log::{error, info};
 use solana_stream_sdk::{
     shreds_udp::{
         collect_watch_events, decode_udp_datagram, deshred_shreds_to_component, insert_shred,
         latency_monitor_task, log_watch_events, DeshredPolicy, ShredInsertOutcome, ShredReadyBatch,
-        ShredSource, ShredsUdpConfig, ShredsUdpState, WatchEvent,
+        ShredsUdpConfig, ShredsUdpState, WatchEvent,
     },
     BlockComponentPayload, UdpShredReceiver,
 };
@@ -60,17 +59,11 @@ async fn handle_ready_batch(
                 );
             }
 
-            state.remove_batch(&key).await;
-            if matches!(ready.source, ShredSource::Data) {
-                state.mark_completed(key).await;
-            }
+            state.complete_segment(&ready).await;
         }
         Ok(BlockComponentPayload::BlockMarker { kind, .. }) => {
             info!("block marker slot={} kind={:?}", key.slot, kind);
-            state.remove_batch(&key).await;
-            if matches!(ready.source, ShredSource::Data) {
-                state.mark_completed(key).await;
-            }
+            state.complete_segment(&ready).await;
         }
         Err(e) => {
             if cfg.log_deshred_errors {
@@ -79,8 +72,7 @@ async fn handle_ready_batch(
                     key.slot, key.fec_set, e
                 );
             }
-            state.remove_batch(&key).await;
-            state.mark_suppressed(key).await;
+            state.suppress_segment(&ready).await;
         }
     }
 }
@@ -145,6 +137,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Always start from the crate-local settings.jsonc (next to Cargo.toml), embedded at build time.
     let cfg = ShredsUdpConfig::from_embedded(EMBEDDED_CONFIG);
+    let state = ShredsUdpState::from_env(&cfg)?;
+    info!("UDP recovery mode: {:?}", state.recovery_mode());
     let receiver = UdpShredReceiver::bind(&cfg.bind_addr, None).await?;
     let local_addr = receiver.local_addr()?;
     info!("Listening for UDP shreds on {}", local_addr);
@@ -155,7 +149,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         require_code_match: cfg.require_code_match,
     };
     let watch_cfg = Arc::new(cfg.watch_config());
-    let state = ShredsUdpState::new(&cfg);
 
     let mut latency_handle = if let (true, Some(cache), Some(txs)) = (
         cfg.enable_latency_monitor,
@@ -218,7 +211,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                                     );
                                 }
                             }
+                            let key = ready.key;
                             handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            while let Some(ready) =
+                                state.next_ready_segment(key.slot, key.version).await
+                            {
+                                handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            }
                         }
                         ShredInsertOutcome::Deferred {
                             key,
@@ -244,7 +243,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         ShredInsertOutcome::Buffered { .. } | ShredInsertOutcome::Skipped => {}
                     }
                 } else if cfg.log_raw {
-                    info!("payload not recognized as Shred; raw size {}", payload_len);
+                    info!("UDP datagram filtered; raw size {}", payload_len);
                 }
             }
         })
