@@ -87,41 +87,21 @@ import { ShredsClient } from '@validators-dao/solana-stream-sdk'
 
 You can find comprehensive usage examples [here](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-ts).
 
-## Multi-Platform Build
+## Building for local development
 
-To build binaries for multiple platforms (cross-compilation), you must first install Rust targets for each desired OS and architecture. Execute the following commands once on your machine to enable cross-platform builds:
-
-```
-rustup target add x86_64-unknown-linux-gnu      # Linux x64
-rustup target add aarch64-unknown-linux-gnu     # Linux ARM64
-rustup target add aarch64-apple-darwin          # macOS ARM64 (Apple Silicon)
-rustup target add x86_64-apple-darwin           # macOS x64 (Intel)
-```
-
-Here's a concise README section in English that clearly states this is for macOS specifically:
-
-### Cross-compilation for Linux (macOS)
-
-On macOS, to cross-compile for Linux targets (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`), you must install the following toolchains:
+From the repository root, install the workspace packages and build for the
+current host. Linux and macOS binaries are supported on x64 and ARM64.
 
 ```bash
-brew tap messense/macos-cross-toolchains
-brew install x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu zig protobuf
+pnpm install --frozen-lockfile
+cd package/solana-shreds-client
+pnpm exec napi build --platform --release dist
+node bench/stream.cjs ./dist 256 64 8
 ```
 
-### For Windows Users
-
-For now please use WSL2 and follow the Linux instructions.
-
-## Build packages
-
-```bash
-pnpm i
-pnpm build
-
-// or from the root of the monorepo
-pnpm -F @validators-dao/solana-shreds-client build
-```
+For a portable release including Linux ARM64, use the four-platform workflow
+described below. The local Zig cross-build script can reject Rust 1.99's
+Cortex-A53 linker flag on ARM64. Windows users can run the Linux build in WSL2.
 
 ## Repository
 
