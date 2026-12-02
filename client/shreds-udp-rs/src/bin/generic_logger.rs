@@ -3,8 +3,7 @@ use log::{error, info};
 use solana_stream_sdk::{
     shreds_udp::{
         collect_watch_events, decode_udp_datagram, deshred_shreds_to_component, insert_shred,
-        DeshredPolicy, ShredInsertOutcome, ShredReadyBatch, ShredSource, ShredsUdpConfig,
-        ShredsUdpState,
+        DeshredPolicy, ShredInsertOutcome, ShredReadyBatch, ShredsUdpConfig, ShredsUdpState,
     },
     txn::{first_signatures, parse_pubkeys, ProgramWatchConfig, SplTokenMintFinder},
     BlockComponentPayload, UdpShredReceiver,
@@ -41,7 +40,6 @@ async fn handle_ready_batch(
     watch_cfg: &Arc<ProgramWatchConfig>,
 ) {
     let key = ready.key;
-    let source = ready.source;
 
     match deshred_shreds_to_component(&ready.shreds) {
         Ok(BlockComponentPayload::Entries(entries)) => {
@@ -83,28 +81,21 @@ async fn handle_ready_batch(
                 }
             }
 
-            state.remove_batch(&key).await;
-            if matches!(source, ShredSource::Data) {
-                state.mark_completed(key).await;
-            }
+            state.complete_segment(&ready).await;
         }
         Ok(BlockComponentPayload::BlockMarker { kind, .. }) => {
             info!(
                 "block marker slot={} kind={:?} (generic logger)",
                 key.slot, kind
             );
-            state.remove_batch(&key).await;
-            if matches!(source, ShredSource::Data) {
-                state.mark_completed(key).await;
-            }
+            state.complete_segment(&ready).await;
         }
         Err(e) => {
             error!(
                 "deshred failed slot={} fec_set={} err={}",
                 key.slot, key.fec_set, e
             );
-            state.remove_batch(&key).await;
-            state.mark_suppressed(key).await;
+            state.suppress_segment(&ready).await;
         }
     }
 }
@@ -171,7 +162,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 if let Some(decoded) = decode_udp_datagram(&datagram, &state, &cfg).await {
                     match insert_shred(decoded, &datagram, &state, &cfg, &policy).await {
                         ShredInsertOutcome::Ready(ready) => {
+                            let key = ready.key;
                             handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            while let Some(ready) = state.next_ready_segment(key.slot,key.version).await {
+                                handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            }
                         }
                         ShredInsertOutcome::Deferred { key, reason, .. } => {
                             if cfg.log_deferred {

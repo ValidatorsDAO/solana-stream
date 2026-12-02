@@ -41,7 +41,7 @@ the commit message.
 
 `scripts/check-udp-deps.sh` fails when `solana-stream-sdk/udp` builds solana-ledger or the
 crates that came with it (Agave's validator crates, RocksDB and bindgen, OpenSSL and native
-TLS, bzip2) or `ed25519-dalek` below 2.0.0 / `curve25519-dalek` below 4.1.3, the two
+TLS, bzip2), the unmaintained `instant` from the default Reed–Solomon dependency graph, or `ed25519-dalek` below 2.0.0 / `curve25519-dalek` below 4.1.3, the two
 advisories `deny.toml` ignores because they reach only the dev-dependency solana-ledger.
 Change its lists together with `scripts/tests/check-udp-deps.test.sh`.
 

@@ -4,7 +4,7 @@ use solana_stream_sdk::{
     shreds_udp::{
         collect_watch_events, decode_udp_datagram, deshred_shreds_to_component, insert_shred,
         latency_monitor_task, log_watch_events, DeshredPolicy, ShredInsertOutcome, ShredReadyBatch,
-        ShredSource, ShredsUdpConfig, ShredsUdpState, WatchEvent,
+        ShredsUdpConfig, ShredsUdpState, WatchEvent,
     },
     BlockComponentPayload, UdpShredReceiver,
 };
@@ -59,17 +59,11 @@ async fn handle_ready_batch(
                 );
             }
 
-            state.remove_batch(&key).await;
-            if matches!(ready.source, ShredSource::Data) {
-                state.mark_completed(key).await;
-            }
+            state.complete_segment(&ready).await;
         }
         Ok(BlockComponentPayload::BlockMarker { kind, .. }) => {
             info!("block marker slot={} kind={:?}", key.slot, kind);
-            state.remove_batch(&key).await;
-            if matches!(ready.source, ShredSource::Data) {
-                state.mark_completed(key).await;
-            }
+            state.complete_segment(&ready).await;
         }
         Err(e) => {
             if cfg.log_deshred_errors {
@@ -78,8 +72,7 @@ async fn handle_ready_batch(
                     key.slot, key.fec_set, e
                 );
             }
-            state.remove_batch(&key).await;
-            state.mark_suppressed(key).await;
+            state.suppress_segment(&ready).await;
         }
     }
 }
@@ -217,7 +210,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                                     );
                                 }
                             }
+                            let key = ready.key;
                             handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            while let Some(ready) =
+                                state.next_ready_segment(key.slot, key.version).await
+                            {
+                                handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            }
                         }
                         ShredInsertOutcome::Deferred {
                             key,
