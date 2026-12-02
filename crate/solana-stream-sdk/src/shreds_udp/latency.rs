@@ -179,7 +179,7 @@ impl Monitor {
                 self.latencies.push_back(ms);
                 self.sum_ms += i128::from(ms);
                 info!(
-                    "Slot: {slot}\nBlock Time: {}\nReceive Time: {}\nAdjusted Latency: {ms} ms\nAverage Latency (latest {}): {:.2} ms",
+                    "Slot: {slot}\n⏰ BlockTime: {}\n📥 ReceivedAt: {}\n🚀 Adjusted Latency: {ms} ms\n📊 Average Latency (latest {}): {:.2} ms\n",
                     time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
                     received.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
                     self.latencies.len(), self.sum_ms as f64 / self.latencies.len() as f64,
