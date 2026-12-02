@@ -138,3 +138,14 @@ Apache-2.0 License. Refer to the [license document](https://www.apache.org/licen
 ## Code of Conduct
 
 All contributors must adhere to our [Contributor Covenant](https://github.com/ValidatorsDAO/solana-stream/blob/main/CODE_OF_CONDUCT.md).
+
+## Preparing a release tarball
+
+Run the **Native Shreds package** workflow manually on the candidate commit.
+Each Linux and macOS runner builds and loads its own packed addon on Node 24.
+The Linux release builds use the repository's Zig toolchain with the GNU 2.17
+ABI target. The assembly job compares the generated JS loaders and types,
+combines the four binaries, and opens a loopback gRPC stream through the
+combined npm tarball. Download the `shreds-npm-tarball` artifact for release.
+Publish the native package before publishing a TypeScript SDK that depends on
+its new version. [Native package workflow](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/native-shreds.yml)

@@ -1,0 +1,141 @@
+name: Native Shreds package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/native-shreds.yml'
+      - 'package/solana-shreds-client/**'
+      - 'crate/solana-stream-sdk/**'
+      - 'Cargo.toml'
+      - 'pnpm-lock.yaml'
+      - 'rust-toolchain.toml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-shreds.yml'
+      - 'package/solana-shreds-client/**'
+      - 'crate/solana-stream-sdk/**'
+      - 'Cargo.toml'
+      - 'pnpm-lock.yaml'
+      - 'rust-toolchain.toml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-shreds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Load packed Shreds addon (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: package/solana-shreds-client
+      - run: pnpm install --frozen-lockfile
+      - name: Install Zig 0.15.2 for portable GNU release artifacts
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        run: |
+          case "$(uname -m)" in
+            x86_64) sha=02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239 ;;
+            aarch64) sha=958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f ;;
+            *) exit 1 ;;
+          esac
+          archive="zig-$(uname -m)-linux-0.15.2"
+          cd "$RUNNER_TEMP"
+          curl --retry 3 --fail --location --silent --show-error "https://ziglang.org/download/0.15.2/$archive.tar.xz" -o zig.tar.xz
+          echo "$sha  zig.tar.xz" | sha256sum --check
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
+      - name: Load the packed release build with Node and consume a loopback stream
+        working-directory: package/solana-shreds-client
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux ]]; then
+            pnpm exec node ../../scripts/build-native-linux.mjs "$(rustc -vV | sed -n 's/^host: //p')"
+          else
+            pnpm exec napi build --platform --release dist
+          fi
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          tar -xf "$RUNNER_TEMP"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
+          node bench/stream.cjs "$RUNNER_TEMP/package" 256 64 8
+      - name: Keep the tested native files for release assembly
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shreds-${{ matrix.os }}
+          path: package/solana-shreds-client/dist/
+          if-no-files-found: error
+      - name: Check out the comparison revision
+        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: comparison
+          persist-credentials: false
+      - name: Compare release callback delivery on the same runner
+        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/package/solana-shreds-client/target
+        run: |
+          mv comparison "$RUNNER_TEMP/comparison"
+          cargo build --release --manifest-path "$RUNNER_TEMP/comparison/package/solana-shreds-client/Cargo.toml"
+          cp "$CARGO_TARGET_DIR/release/libsolana_shreds_client.so" "$RUNNER_TEMP/base.node"
+          for variant in base.node package package base.node base.node package; do
+            echo "Benchmarking $variant"
+            node package/solana-shreds-client/bench/stream.cjs "$RUNNER_TEMP/$variant" 8192 8192 32
+          done
+
+  assemble:
+    name: Assemble native npm tarball
+    if: github.event_name == 'workflow_dispatch'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: shreds-*
+          path: ${{ runner.temp }}/native
+      - name: Assemble all four verified binaries behind one loader
+        working-directory: package/solana-shreds-client
+        run: |
+          set -euo pipefail
+          mkdir -p dist "$RUNNER_TEMP/tarball"
+          cp "$RUNNER_TEMP/native/shreds-ubuntu-24.04"/index.{js,d.ts} dist/
+          for item in 'ubuntu-24.04 linux-x64-gnu' 'ubuntu-24.04-arm linux-arm64-gnu' 'macos-26 darwin-arm64' 'macos-26-intel darwin-x64'; do
+            read -r os platform <<< "$item"
+            dir="$RUNNER_TEMP/native/shreds-$os"
+            cmp dist/index.js "$dir/index.js"
+            cmp dist/index.d.ts "$dir/index.d.ts"
+            cp "$dir/index.$platform.node" dist/
+          done
+          pnpm pack --pack-destination "$RUNNER_TEMP/tarball"
+          tar -xf "$RUNNER_TEMP/tarball"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
+          node bench/stream.cjs "$RUNNER_TEMP/package" 1024 256 16
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shreds-npm-tarball
+          path: ${{ runner.temp }}/tarball/*.tgz
+          if-no-files-found: error
