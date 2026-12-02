@@ -718,7 +718,7 @@ impl ShredsUdpState {
         self.recovery_mode
     }
 
-    /// Set explicit gate cutovers, including for historical replay.
+    /// Use recovery with explicit gate cutovers, including for historical replay.
     pub fn new_with_validation(cfg: &ShredsUdpConfig, validation: ShredValidation) -> Self {
         Self {
             recovery_mode: RecoveryMode::Recover,
@@ -1401,7 +1401,7 @@ pub async fn handle_pumpfun_watcher(
 }
 
 /// Decode and prefilter a UDP datagram into a sanitized shred.
-/// In `DataOnly` mode, coding packets return `None` before payload allocation.
+/// In `DataOnly` mode, coding packets return `None` before the decoder copies their payload.
 pub async fn decode_udp_datagram(
     datagram: &UdpDatagram,
     state: &ShredsUdpState,
@@ -3300,39 +3300,50 @@ mod tests {
         let a = make(1);
         let b = make(2);
         let cfg = ShredsUdpConfig::default();
-        let state = ShredsUdpState::new_with_validation(
-            &cfg,
-            ShredValidation {
-                strict_fec_from: Some(0),
-                ..Default::default()
-            },
-        );
-        let policy = DeshredPolicy {
-            require_code_match: false,
-        };
-        for (i, s) in a[..1].iter().chain(&b[1..]).enumerate() {
-            let raw = UdpDatagram {
-                payload: s.payload().to_vec(),
-                received_at: Instant::now(),
-                from: "127.0.0.1:8001".parse().unwrap(),
+        for mode in [RecoveryMode::DataOnly, RecoveryMode::Recover] {
+            let state = ShredsUdpState::new_with_recovery_mode(
+                &cfg,
+                ShredValidation {
+                    strict_fec_from: Some(0),
+                    ..Default::default()
+                },
+                mode,
+            )
+            .unwrap();
+            let policy = DeshredPolicy {
+                require_code_match: false,
             };
-            let decoded = decode_udp_datagram(&raw, &state, &cfg).await.unwrap();
-            assert!(!matches!(
-                insert_shred(decoded, &raw, &state, &cfg, &policy).await,
-                ShredInsertOutcome::Ready(_)
-            ));
-            if i == 0 {
-                state
-                    .remove_batch(&FecKey {
-                        slot: 8,
-                        version: 42,
-                        fec_set: 0,
-                    })
-                    .await;
+            for (i, s) in a[..1].iter().chain(&b[1..]).enumerate() {
+                let raw = UdpDatagram {
+                    payload: s.payload().to_vec(),
+                    received_at: Instant::now(),
+                    from: "127.0.0.1:8001".parse().unwrap(),
+                };
+                if i == 0 {
+                    let mut wrong_proof_height = raw.clone();
+                    wrong_proof_height.payload[64] -= 1;
+                    assert!(decode_udp_datagram(&wrong_proof_height, &state, &cfg)
+                        .await
+                        .is_none());
+                }
+                let decoded = decode_udp_datagram(&raw, &state, &cfg).await.unwrap();
+                assert!(!matches!(
+                    insert_shred(decoded, &raw, &state, &cfg, &policy).await,
+                    ShredInsertOutcome::Ready(_)
+                ));
+                if i == 0 {
+                    state
+                        .remove_batch(&FecKey {
+                            slot: 8,
+                            version: 42,
+                            fec_set: 0,
+                        })
+                        .await;
+                }
             }
+            let slots = state.slot_data_buffer.lock().await;
+            assert_eq!(slots.entries.values().next().unwrap().data_shreds.len(), 1);
         }
-        let slots = state.slot_data_buffer.lock().await;
-        assert_eq!(slots.entries.values().next().unwrap().data_shreds.len(), 1);
     }
 
     #[tokio::test]

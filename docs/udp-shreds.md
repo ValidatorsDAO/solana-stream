@@ -50,7 +50,7 @@ Set `SHREDS_UDP_RECOVERY_MODE=recover` for the coverage-oriented receiver, or le
 
 For a custom loop, use `ShredsUdpState::from_env(&cfg)?` to read the mode and feature cutovers, or `ShredsUdpState::new_with_recovery_mode(&cfg, validation, RecoveryMode::DataOnly)?` to set them in code. For a high-level application, `run_shreds_udp_with_recovery_mode(cfg, RecoveryMode::DataOnly).await` selects the mode without changing the environment. The existing `new` and `new_with_validation` constructors retain recovery.
 
-**Measuring first observations.** On the same feeds, filters and time interval, timestamp each transaction at the application callback with a common clock and deduplicate by signature. Compare how often this receiver wins the race **and** how many distinct signatures it reports out of the union across feeds. Reporting only the times for transactions a receiver saw hides misses. During bursts, also compare p99/p99.9 time to detect healthy transactions immediately after a gap. The best setting depends on your feed's packet loss, arrival order and available CPU.
+**Measuring first observations.** On the same feeds, filters and time interval, keep the earliest callback timestamp per feed per transaction signature on a common clock. Compare how often this receiver wins the race **and** how many distinct signatures it reports out of the union across feeds. Reporting only the times for transactions a receiver saw hides misses. During bursts, also compare p99/p99.9 time to detect healthy transactions immediately after a gap. The best setting depends on your feed's packet loss, arrival order and available CPU. [Measured latency of the following transaction](performance.md#what-a-recovery-costs-the-following-transaction).
 
 ## Processing model
 

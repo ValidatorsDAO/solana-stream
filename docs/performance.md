@@ -27,6 +27,21 @@ Concurrent native builds affected timing on this Apple M2 Max. Across two runs p
 
 The optional UDP block-time monitor now samples the first accepted data shred for a slot. In a 65,536-observation test interleaving eight slots, SDK-owned timestamp records fell from 65,536 to eight and placeholder string capacity from 983,040 bytes to zero. At most 128 SDK samples wait for an RPC result; the monitor expires old samples, rotates retries and allows two concurrent RPC requests per shared cache. Its moving average now describes sampled slots. This diagnostic uses RPC block time and the local wall clock. The loopback timings above use a monotonic clock. [Latency monitor change](https://github.com/ValidatorsDAO/solana-stream/pull/153)
 
+### What a recovery costs the following transaction
+
+The two UDP modes were compared in the **same release binary** on an Ubuntu 24.04 x64 runner. A loopback sender queued a pair of datagrams before a single receiver was allowed to read either. The first datagram either triggered repair of a damaged block-header FEC set or was a duplicate that triggered no repair. The second completed a healthy, signed transaction from a different slot. Time starts just before sending that second datagram and ends when its transaction has been decoded. The four combinations were interleaved, with 64 warmups and 2,048 measured bursts per combination.
+
+| Preceding datagram | Receiver mode | p50 | p95 | p99 | p99.9 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Reaches repair threshold | `data-only` | 9.9 µs | 11.4 µs | 17.4 µs | 31.4 µs |
+| Reaches repair threshold | `recover` | 359.9 µs | 382.3 µs | 495.3 µs | 738.8 µs |
+| Duplicate, no repair | `data-only` | 10.3 µs | 11.9 µs | 17.8 µs | 25.7 µs |
+| Duplicate, no repair | `recover` | 10.3 µs | 11.9 µs | 17.9 µs | 27.6 µs |
+
+Both modes delivered the **following healthy transaction** in 2,048/2,048 bursts per case. Only `recover` also delivered the repaired block header. A separate signed-transaction test withheld four data shreds per FEC set and supplied enough parity. Only `recover` delivered the affected transaction. When the original packets arrived late, recovery delivered the transaction before the originals completed the set, and `data-only` delivered it when they completed it.
+
+This experiment isolates queueing behind one recovery on loopback. A first-observation win rate requires comparing signature timestamps across competing feeds. Run the same comparison on your deployment hardware with `cargo test --release --locked -p solana-stream-sdk --features udp --test udp_recovery_modes -- --ignored --nocapture`. [Runner output](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46882740082/job/143465789446) · [Choosing a receiver mode](udp-shreds.md#choose-a-recovery-mode)
+
 ### Transaction watcher
 
 The built-in Pump.fun mint finder used Base58 formatting to test whether a candidate mint was the System Program address. Comparing the binary public keys removes that conversion. The same code path now recognizes the canonical Token-2022 program ID. Custom mint finders retain their callback behavior.
