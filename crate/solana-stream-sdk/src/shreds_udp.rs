@@ -49,6 +49,7 @@ pub const DEFAULT_STRICT_NUM_CODING: u16 = 32;
 pub const DEFAULT_EVICT_COOLDOWN: Duration = Duration::from_millis(300);
 
 const DEFAULT_MAX_DATAGRAM_SIZE: usize = 65_536;
+const DATA_ONLY_CODE_MATCH_ERROR: &str = "data-only mode is incompatible with require_code_match";
 
 mod latency;
 use latency::SlotSampler;
@@ -167,6 +168,7 @@ pub struct ShredsUdpConfig {
 
 #[derive(Clone)]
 pub struct ShredsUdpState {
+    recovery_mode: RecoveryMode,
     validation: ShredValidation,
     latency_samples: Option<Arc<SlotSampler>>,
     shred_buffer: Arc<Mutex<ShredBuffers<FecKey, ShredBatch>>>,
@@ -615,6 +617,43 @@ impl ShredsUdpConfig {
     }
 }
 
+/// Whether the UDP receive loop spends time reconstructing missing data shreds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecoveryMode {
+    /// Accept original data shreds only. Incomplete components may never be emitted.
+    DataOnly,
+    /// Use coding shreds to recover a missing component when enough shards arrive.
+    #[default]
+    Recover,
+}
+
+impl std::str::FromStr for RecoveryMode {
+    type Err = SolanaStreamError;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "data-only" => Ok(Self::DataOnly),
+            "recover" => Ok(Self::Recover),
+            _ => Err(SolanaStreamError::Configuration(
+                "UDP recovery mode must be data-only or recover".into(),
+            )),
+        }
+    }
+}
+
+impl RecoveryMode {
+    /// Read `SHREDS_UDP_RECOVERY_MODE`, defaulting to `recover` when unset.
+    pub fn from_env() -> Result<Self> {
+        match env::var("SHREDS_UDP_RECOVERY_MODE") {
+            Ok(value) => value.parse(),
+            Err(env::VarError::NotPresent) => Ok(Self::default()),
+            Err(env::VarError::NotUnicode(_)) => Err(SolanaStreamError::Configuration(
+                "SHREDS_UDP_RECOVERY_MODE must be valid UTF-8".into(),
+            )),
+        }
+    }
+}
+
 /// First *effective shred slots* on the selected cluster. Agave delays shred
 /// features until the first slot of the epoch following on-chain activation.
 #[derive(Clone, Copy, Debug, Default)]
@@ -625,6 +664,15 @@ pub struct ShredValidation {
 }
 
 impl ShredValidation {
+    /// Load the three shred-validation gate cutovers from the environment.
+    pub fn from_env() -> Self {
+        Self {
+            fixed_fec_from: env_parse_u64("SHREDS_UDP_FIXED_FEC_FROM"),
+            proof_size_from: env_parse_u64("SHREDS_UDP_PROOF_SIZE_FROM"),
+            strict_fec_from: env_parse_u64("SHREDS_UDP_STRICT_FEC_FROM"),
+        }
+    }
+
     fn accepts(self, shred: &Shred) -> bool {
         let effective = |first: Option<u64>| first.is_some_and(|s| shred.slot() >= s);
         if effective(self.strict_fec_from) {
@@ -637,20 +685,43 @@ impl ShredValidation {
 }
 
 impl ShredsUdpState {
+    /// Use the 5.1 default (`Recover`) and environment gate cutovers.
     pub fn new(cfg: &ShredsUdpConfig) -> Self {
-        Self::new_with_validation(
-            cfg,
-            ShredValidation {
-                fixed_fec_from: env_parse_u64("SHREDS_UDP_FIXED_FEC_FROM"),
-                proof_size_from: env_parse_u64("SHREDS_UDP_PROOF_SIZE_FROM"),
-                strict_fec_from: env_parse_u64("SHREDS_UDP_STRICT_FEC_FROM"),
-            },
-        )
+        Self::new_with_validation(cfg, ShredValidation::from_env())
+    }
+
+    /// Read the recovery mode and validation gate cutovers from the environment.
+    pub fn from_env(cfg: &ShredsUdpConfig) -> Result<Self> {
+        Self::new_with_recovery_mode(cfg, ShredValidation::from_env(), RecoveryMode::from_env()?)
+    }
+
+    /// Select a fixed recovery mode and gate cutovers for this receiver.
+    /// Full code-match verification requires parity processing and is incompatible with `DataOnly`.
+    pub fn new_with_recovery_mode(
+        cfg: &ShredsUdpConfig,
+        validation: ShredValidation,
+        mode: RecoveryMode,
+    ) -> Result<Self> {
+        if mode == RecoveryMode::DataOnly && cfg.require_code_match {
+            return Err(SolanaStreamError::Configuration(
+                DATA_ONLY_CODE_MATCH_ERROR.into(),
+            ));
+        }
+        Ok(Self {
+            recovery_mode: mode,
+            ..Self::new_with_validation(cfg, validation)
+        })
+    }
+
+    /// The recovery mode shared by this state and all of its clones.
+    pub fn recovery_mode(&self) -> RecoveryMode {
+        self.recovery_mode
     }
 
     /// Set explicit gate cutovers, including for historical replay.
     pub fn new_with_validation(cfg: &ShredsUdpConfig, validation: ShredValidation) -> Self {
         Self {
+            recovery_mode: RecoveryMode::Recover,
             validation,
             latency_samples: cfg
                 .enable_latency_monitor
@@ -768,16 +839,28 @@ impl ShredsUdpState {
 pub async fn run_shreds_udp(
     cfg: ShredsUdpConfig,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    run_shreds_udp_with_recovery_mode(cfg, RecoveryMode::from_env()?).await
+}
+
+/// Run the built-in UDP consumer with an explicit recovery mode.
+/// Validation gate cutovers are read from the environment.
+pub async fn run_shreds_udp_with_recovery_mode(
+    cfg: ShredsUdpConfig,
+    mode: RecoveryMode,
+) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let state = ShredsUdpState::new_with_recovery_mode(&cfg, ShredValidation::from_env(), mode)?;
     let mut receiver = UdpShredReceiver::bind(&cfg.bind_addr, None).await?;
     let local_addr = receiver.local_addr()?;
-    info!("Listening for UDP shreds on {}", local_addr);
+    info!(
+        "Listening for UDP shreds on {} (recovery mode {:?})",
+        local_addr, mode
+    );
     info!("Ensure the sender targets this ip:port.");
 
     let watch_cfg = Arc::new(cfg.watch_config());
     let policy = DeshredPolicy {
         require_code_match: cfg.require_code_match,
     };
-    let state = ShredsUdpState::new(&cfg);
 
     let latency_handle = if cfg.enable_latency_monitor {
         if let (Some(cache), Some(txs)) = (state.block_time_cache(), state.transactions_by_slot()) {
@@ -1311,13 +1394,14 @@ pub async fn handle_pumpfun_watcher(
     }
 
     if cfg.log_raw {
-        info!("payload not recognized as Shred; raw size {}", payload_len);
+        info!("UDP datagram filtered; raw size {}", payload_len);
     }
 
     Ok(())
 }
 
 /// Decode and prefilter a UDP datagram into a sanitized shred.
+/// In `DataOnly` mode, coding packets return `None` before payload allocation.
 pub async fn decode_udp_datagram(
     datagram: &UdpDatagram,
     state: &ShredsUdpState,
@@ -1344,6 +1428,28 @@ pub async fn insert_shred(
     };
     let metrics = &state.metrics;
 
+    let shred = decoded.shred;
+    let data = shred.is_data();
+    let source = if data {
+        ShredSource::Data
+    } else {
+        ShredSource::Coding
+    };
+    if state.recovery_mode == RecoveryMode::DataOnly {
+        // Low-level callers can supply a fresh policy or an already decoded shred.
+        if policy.require_code_match || cfg.require_code_match {
+            return ShredInsertOutcome::Deferred {
+                key,
+                source,
+                reason: DATA_ONLY_CODE_MATCH_ERROR.into(),
+                status: None,
+            };
+        }
+        if !data {
+            return ShredInsertOutcome::Skipped;
+        }
+    }
+
     {
         let mut recent = state.recent.lock().await;
         if *recent
@@ -1353,11 +1459,7 @@ pub async fn insert_shred(
         {
             return ShredInsertOutcome::Deferred {
                 key,
-                source: if decoded.shred.is_data() {
-                    ShredSource::Data
-                } else {
-                    ShredSource::Coding
-                },
+                source,
                 reason: "changing require_code_match requires a fresh receiver state".into(),
                 status: None,
             };
@@ -1370,13 +1472,6 @@ pub async fn insert_shred(
         }
     }
 
-    let shred = decoded.shred;
-    let data = shred.is_data();
-    let source = if data {
-        ShredSource::Data
-    } else {
-        ShredSource::Coding
-    };
     if cfg.log_shreds {
         info!(
             "shred {:?} slot={} idx={} ver={} fec_set={} from={} bytes={} canonical={}",
@@ -1429,7 +1524,10 @@ pub async fn insert_shred(
                     return None;
                 }
 
-                Some(batch.needs_recovery(policy.require_code_match))
+                Some(
+                    state.recovery_mode == RecoveryMode::Recover
+                        && batch.needs_recovery(policy.require_code_match),
+                )
             },
         )
     };
@@ -1721,6 +1819,15 @@ async fn prefilter_shred(
             "drop packet too small len={} (need at least {}) from {}",
             payload_len, COMMON_HEADER_LEN, datagram.from
         );
+        return None;
+    }
+
+    if state.recovery_mode == RecoveryMode::DataOnly
+        && matches!(
+            shred::wire::get_shred_type(&datagram.payload),
+            Ok(shred::ShredType::Code)
+        )
+    {
         return None;
     }
 
@@ -2546,6 +2653,89 @@ mod tests {
     /// The SDK's decoding of a shred Agave's `Shredder` made.
     fn from_ledger(shred: solana_ledger::shred::Shred) -> Shred {
         Shred::new_from_serialized_shred(shred.payload().to_vec()).expect("Agave's shred decodes")
+    }
+
+    #[test]
+    fn recovery_mode_requires_an_explicit_supported_value() {
+        assert_eq!(
+            "recover".parse::<RecoveryMode>().unwrap(),
+            RecoveryMode::default()
+        );
+        assert_eq!(
+            "data-only".parse::<RecoveryMode>().unwrap(),
+            RecoveryMode::DataOnly
+        );
+        for value in ["", "false", "dataonly"] {
+            assert!(value.parse::<RecoveryMode>().is_err(), "{value:?}");
+        }
+        let cfg = ShredsUdpConfig {
+            require_code_match: true,
+            ..Default::default()
+        };
+        assert!(ShredsUdpState::new_with_recovery_mode(
+            &cfg,
+            ShredValidation::default(),
+            RecoveryMode::DataOnly,
+        )
+        .is_err());
+        assert_eq!(
+            ShredsUdpState::new(&cfg).recovery_mode(),
+            RecoveryMode::Recover
+        );
+    }
+
+    #[tokio::test]
+    async fn data_only_ignores_decoded_coding_and_rejects_checked_policy_before_buffering() {
+        let agave = Shredder::new(8, 7, 0, 42).unwrap();
+        let shreds = agave.make_merkle_shreds_from_entries(
+            &Keypair::new(),
+            &[Entry::new(&Hash::default(), 1, vec![])],
+            true,
+            Hash::default(),
+            0,
+            0,
+            &ReedSolomonCache::default(),
+            &mut ProcessShredsStats::default(),
+        );
+        let cfg = ShredsUdpConfig::default();
+        let state = ShredsUdpState::new_with_recovery_mode(
+            &cfg,
+            ShredValidation::default(),
+            RecoveryMode::DataOnly,
+        )
+        .unwrap();
+        for shred in shreds {
+            let shred = from_ledger(shred);
+            let raw = UdpDatagram {
+                payload: shred.payload().to_vec(),
+                received_at: Instant::now(),
+                from: "127.0.0.1:8001".parse().unwrap(),
+            };
+            // A custom caller can bypass the state's UDP prefilter entirely.
+            let decoded = decode_shred(&raw.payload).unwrap();
+            let outcome = insert_shred(
+                decoded,
+                &raw,
+                &state,
+                &cfg,
+                &DeshredPolicy {
+                    require_code_match: shred.is_data(),
+                },
+            )
+            .await;
+            if shred.is_data() {
+                assert!(
+                    matches!(outcome, ShredInsertOutcome::Deferred { reason, .. }
+                    if reason == DATA_ONLY_CODE_MATCH_ERROR)
+                );
+            } else {
+                assert!(decode_udp_datagram(&raw, &state, &cfg).await.is_none());
+                assert!(matches!(outcome, ShredInsertOutcome::Skipped));
+            }
+        }
+        assert!(state.recent.lock().await.require_code_match.is_none());
+        assert!(state.shred_buffer.lock().await.entries.is_empty());
+        assert!(state.slot_data_buffer.lock().await.entries.is_empty());
     }
 
     #[test]

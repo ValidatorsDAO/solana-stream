@@ -31,6 +31,27 @@ Point your Shreds sender at the listener's `ip:port`. No packets means no events
 
 For a standalone project based on the published Rust crate, see [`temp-release/shreds-udp-rs`](../temp-release/shreds-udp-rs/README.md). SDK 5.0.0's `udp` feature does not pull in `solana-ledger`, RocksDB or libclang for consumers.
 
+## Choose a recovery mode
+
+The repository version adds `SHREDS_UDP_RECOVERY_MODE` to the Rust UDP receiver. The published 5.1.0 crate always enables recovery. The switch applies to this receiver only; Shreds gRPC and Yellowstone subscriptions have their own delivery paths.
+
+| What matters to your consumer? | Mode | What happens when data is missing? |
+| --- | --- | --- |
+| Be the first of several feeds to report a transaction. You can tolerate misses because another feed may report it. | `data-only` | Read received data shreds and assemble complete components. Spend no receive-loop time on Reed–Solomon recovery. If a necessary data shred arrives late, detection may be late; if it never arrives, this feed can miss the transaction. |
+| Observe as many transactions as possible from this feed, for alerts, analytics or indexing. | `recover` (default) | Deliver complete components directly. When a component has a gap and enough compatible data and coding shreds arrive, reconstruct the missing data. This can surface a transaction before its delayed data shred, or recover one that would otherwise be missed. Recovery uses CPU on the receive loop and can delay subsequent packets. |
+
+For a latency-sensitive consumer running the workspace example:
+
+```bash
+SHREDS_UDP_RECOVERY_MODE=data-only cargo run -p shreds-udp-rs --bin generic_logger
+```
+
+Set `SHREDS_UDP_RECOVERY_MODE=recover` for the coverage-oriented receiver, or leave it unset to preserve the existing behavior. With either mode, complete received data remains subject to the configured data-shred checks. `require_code_match: true` explicitly requests full FEC verification and requires `recover`. Create a new receiver state to change modes.
+
+For a custom loop, use `ShredsUdpState::from_env(&cfg)?` to read the mode and feature cutovers, or `ShredsUdpState::new_with_recovery_mode(&cfg, validation, RecoveryMode::DataOnly)?` to set them in code. For a high-level application, `run_shreds_udp_with_recovery_mode(cfg, RecoveryMode::DataOnly).await` selects the mode without changing the environment. The existing `new` and `new_with_validation` constructors retain recovery.
+
+**Measuring first observations.** On the same feeds, filters and time interval, timestamp each transaction at the application callback with a common clock and deduplicate by signature. Compare how often this receiver wins the race **and** how many distinct signatures it reports out of the union across feeds. Reporting only the times for transactions a receiver saw hides misses. During bursts, also compare p99/p99.9 time to detect healthy transactions immediately after a gap. The best setting depends on your feed's packet loss, arrival order and available CPU.
+
 ## Processing model
 
 ```text
@@ -84,7 +105,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut receiver = UdpShredReceiver::bind(&cfg.bind_addr, None).await?;
     let policy = DeshredPolicy { require_code_match: cfg.require_code_match };
     let watch_cfg = Arc::new(cfg.watch_config());
-    let state = ShredsUdpState::new(&cfg);
+    let state = ShredsUdpState::from_env(&cfg)?;
     loop {
         handle_pumpfun_watcher(&mut receiver, &state, &cfg, policy, watch_cfg.clone()).await?;
     }
@@ -107,7 +128,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let cfg = ShredsUdpConfig::from_env();
     let mut receiver = UdpShredReceiver::bind(&cfg.bind_addr, None).await?;
     let policy = DeshredPolicy { require_code_match: cfg.require_code_match };
-    let state = ShredsUdpState::new(&cfg);
+    let state = ShredsUdpState::from_env(&cfg)?;
     let watch_cfg = Arc::new(
         ProgramWatchConfig::new(vec![], vec![]) // define your own watch set
             .with_mint_finder(Arc::new(SplTokenMintFinder))

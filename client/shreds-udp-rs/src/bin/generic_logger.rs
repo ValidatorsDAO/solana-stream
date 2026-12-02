@@ -107,6 +107,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Read shared settings but avoid pump.fun-specific defaults.
     let cfg = ShredsUdpConfig::from_embedded(EMBEDDED_CONFIG);
+    let state = ShredsUdpState::from_env(&cfg)?;
+    info!("UDP recovery mode: {:?}", state.recovery_mode());
     let mut receiver = UdpShredReceiver::bind(&cfg.bind_addr, None).await?;
     let local_addr = receiver.local_addr()?;
     info!("Generic UDP logger listening on {}", local_addr);
@@ -115,7 +117,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let policy = DeshredPolicy {
         require_code_match: cfg.require_code_match,
     };
-    let state = ShredsUdpState::new(&cfg);
     let watch_program_ids = parse_pubkeys(
         std::env::var("GENERIC_WATCH_PROGRAM_IDS").ok().as_deref(),
         &[],
@@ -179,7 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         ShredInsertOutcome::Buffered { .. } | ShredInsertOutcome::Skipped => {}
                     }
                 } else if cfg.log_raw {
-                    info!("payload not recognized as Shred; raw size {}", payload_len);
+                    info!("UDP datagram filtered; raw size {}", payload_len);
                 }
             }
             #[allow(unreachable_code)]

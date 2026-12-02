@@ -137,6 +137,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Always start from the crate-local settings.jsonc (next to Cargo.toml), embedded at build time.
     let cfg = ShredsUdpConfig::from_embedded(EMBEDDED_CONFIG);
+    let state = ShredsUdpState::from_env(&cfg)?;
+    info!("UDP recovery mode: {:?}", state.recovery_mode());
     let receiver = UdpShredReceiver::bind(&cfg.bind_addr, None).await?;
     let local_addr = receiver.local_addr()?;
     info!("Listening for UDP shreds on {}", local_addr);
@@ -147,7 +149,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         require_code_match: cfg.require_code_match,
     };
     let watch_cfg = Arc::new(cfg.watch_config());
-    let state = ShredsUdpState::new(&cfg);
 
     let mut latency_handle = if let (true, Some(cache), Some(txs)) = (
         cfg.enable_latency_monitor,
@@ -242,7 +243,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         ShredInsertOutcome::Buffered { .. } | ShredInsertOutcome::Skipped => {}
                     }
                 } else if cfg.log_raw {
-                    info!("payload not recognized as Shred; raw size {}", payload_len);
+                    info!("UDP datagram filtered; raw size {}", payload_len);
                 }
             }
         })

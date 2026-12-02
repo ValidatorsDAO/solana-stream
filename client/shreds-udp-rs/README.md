@@ -6,6 +6,9 @@
 
 Minimal Rust client that listens for Shredstream over **UDP** and prints signal-first logs. No heartbeat required—just point your sender to the bound `ip:port`.
 
+
+For a race between feeds, set `SHREDS_UDP_RECOVERY_MODE=data-only` to avoid erasure work in the receive loop. For broader transaction coverage, keep the default `recover`. [Mode selection and measurement](../../docs/udp-shreds.md#choose-a-recovery-mode).
+
 ## Quick start
 
 1) Edit `client/shreds-udp-rs/settings.jsonc` (jsonc comments allowed). It is embedded into the binary at build time, so no runtime `SHREDS_UDP_CONFIG` is needed.
