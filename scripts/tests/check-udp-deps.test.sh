@@ -73,6 +73,7 @@ for line in \
   'hyper-tls v0.6.0' \
   'bzip2 v0.6.1' \
   'bzip2-sys v0.1.13+1.0.8' \
+  'instant v0.1.13' \
   'libbz2-rs-sys v0.2.6'; do
   crate="${line%% *}"
   check "banned $crate" fail "$clean

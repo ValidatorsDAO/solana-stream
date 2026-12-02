@@ -16,6 +16,7 @@ Use a sender that can forward Solana shreds to your listener's reachable IP and 
 git clone https://github.com/ValidatorsDAO/solana-stream.git
 cd solana-stream
 export SOLANA_RPC_ENDPOINT=https://api.mainnet-beta.solana.com
+export SHREDS_UDP_FIXED_FEC_FROM=404352000 # mainnet fixed-FEC effective slot
 cargo run -p shreds-udp-rs --bin generic_logger
 ```
 
@@ -48,6 +49,24 @@ The components are composable:
 
 A convenience wrapper, `handle_pumpfun_watcher`, composes the stages with application-specific defaults. For other applications, prefer the modular pipeline.
 
+## Agave v4.5, erasure recovery and activation
+
+The receiver delivers consecutive data through a batch-complete boundary. If data is missing, it can also reconstruct a fixed 32:32 FEC set from 32 distinct data/coding shreds. It checks reconstructed headers, data padding, all coding parity and the committed Merkle tree, including the proofs on the supplied packets. Chained and chained-resigned variants are supported. Data returned from recovery retains the leader signature. Missing retransmitter signatures are zeroed as in Agave. A duplicate cannot count toward the threshold. Fewer than 32 distinct shards cannot repair a missing data shred.
+
+Configure the **first effective shred slot** for the selected cluster. Agave applies shred gates at the first slot of the epoch after the feature account's activation epoch. A validator upgrade or creation of a system-owned account at the feature address does not establish activation. `ShredsUdpState::new_with_validation(cfg, ShredValidation { ... })` is the explicit programmatic interface. `ShredsUdpState::new` reads these optional environment variables. Unset cutovers retain the SDK's earlier packet acceptance rules for historical and mixed streams.
+
+| Environment variable | Feature account | What the receiver checks |
+| --- | --- | --- |
+| `SHREDS_UDP_FIXED_FEC_FROM` | `fixfecLZYMfkGzwq6NJA11Yw6KYztzXiK9QcL3K78in` | Aligned 32-shred index range, 32 data and 32 coding, completion at position 31. The receiver already checked coding position equality, index bounds, flags, parent offsets and data length. |
+| `SHREDS_UDP_PROOF_SIZE_FROM` | `turbzzBJLGMJJikLvgCCJu9e1hTmfxwarrbLndYAsK5` | Merkle height 6. With this height, data-header size is 88–1051 bytes (88–987 for resigned shreds). |
+| `SHREDS_UDP_STRICT_FEC_FROM` | `s5o4YoA9zUrw9j4v335ncdG5PpznDBsrgM6CvUGrasA` | Family 1 structural rules and consistency of observed roots, chained roots, variants, slot/version/FEC, parent and partial/empty data placement. The first accepted root owns a given FEC key. |
+
+On 2026-12-02, finalized `getMultipleAccounts` at mainnet slot 476473138 showed the fixed-FEC feature active (activation slot 403920000, effective slot 404352000). The proof-size address remained system-owned and the strict-FEC account was absent. On testnet (slot 471295358) and devnet (slot 528579603), the proof-size feature was active and the strict-FEC account was absent. Recheck the Feature Program owner, the serialized activation slot and the cluster's epoch schedule before setting a cutover. [Anza activation update](https://www.anza.xyz/blog/solana-mainnet-activation-update-agave-v4-5) · [Agave v4.5.0-rc.1 packet filter and cutovers](https://github.com/anza-xyz/agave/blob/a114a93bab6db80ac7964ee8c73af5859f0d26aa/ledger/src/shred/filter.rs) · [Agave FEC rules](https://github.com/anza-xyz/agave/blob/a114a93bab6db80ac7964ee8c73af5859f0d26aa/ledger/src/shred/merkle.rs) · [SIMD-0504](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0504-stricter-shred-validation.md)
+
+**Observation latency.** With the default `require_code_match: false`, complete data can be delivered before receiving any coding shred. A directly available component takes priority over Reed–Solomon work. This cannot attest to unseen coding parity, the slot leader, voting validity or finality. With `require_code_match: true`, every delivered FEC passes the full reconstruction checks, including recomputing parity when all data arrived. This explicit policy is usable ahead of activation. A state retains the first insertion policy; create a fresh state to switch policies. A failed mixed-shard check can be retried once when all data arrives, retaining all received parity for the check. For offline validation of a fixed FEC, use `shred::recover_fec_set` on 32–64 distinct authenticated shreds. For individual sanitized shreds, `Shred::check_simd0504()` checks Family 1 structure. Both APIs leave slot leader lookup and authentication to the caller.
+
+**Reordering and retention.** Multiple components can become available when repair supplies an earlier end marker. After handling a `Ready` result, drain `state.next_ready_segment(slot, version)` until it returns `None`. The built-in watcher and workspace UDP clients do this before waiting for another datagram. An independently complete later segment can pass an older gap, so observations are best effort. Buffers evict the oldest keys beyond 128 slots, 2048 FEC keys, 256 slot/version keys, or approximately 65,536 packet references per table. Completion, suppression and warning histories each cap at 131,072 marks. At capacity, old entries can be evicted before their TTL. Set a trusted slot window when ingesting untrusted slots.
+
 ## Minimal receiver
 
 The following examples were moved from the root README; they demonstrate two integration styles.
@@ -77,7 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 ```rust
 use solana_stream_sdk::shreds_udp::{
     collect_watch_events, decode_udp_datagram, deshred_shreds_to_component, insert_shred,
-    DeshredPolicy, ShredInsertOutcome, ShredSource, ShredsUdpConfig, ShredsUdpState,
+    DeshredPolicy, ShredInsertOutcome, ShredsUdpConfig, ShredsUdpState,
 };
 use solana_stream_sdk::txn::{ProgramWatchConfig, SplTokenMintFinder};
 use solana_stream_sdk::{BlockComponentPayload, UdpShredReceiver};
@@ -101,26 +120,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             if let ShredInsertOutcome::Ready(ready) =
                 insert_shred(decoded, &datagram, &state, &cfg, &policy).await
             {
-                match deshred_shreds_to_component(&ready.shreds) {
-                    Ok(BlockComponentPayload::Entries(entries)) => {
-                        let txs: Vec<_> =
-                            entries.iter().flat_map(|e| e.transactions.iter()).collect();
-                        let _hits =
-                            collect_watch_events(ready.key.slot, &txs, watch_cfg.as_ref(), 0);
+                let (slot, version) = (ready.key.slot, ready.key.version);
+                let mut next = Some(ready);
+                while let Some(ready) = next {
+                    match deshred_shreds_to_component(&ready.shreds) {
+                        Ok(BlockComponentPayload::Entries(entries)) => {
+                            let txs: Vec<_> =
+                                entries.iter().flat_map(|e| e.transactions.iter()).collect();
+                            let _hits = collect_watch_events(slot, &txs, watch_cfg.as_ref(), 0);
+                            state.complete_segment(&ready).await;
+                        }
+                        Ok(BlockComponentPayload::BlockMarker { kind, .. }) => {
+                            println!("slot {slot} block marker {kind:?}");
+                            state.complete_segment(&ready).await;
+                        }
+                        Err(_) => state.suppress_segment(&ready).await,
                     }
-                    Ok(BlockComponentPayload::BlockMarker { kind, .. }) => {
-                        // An Alpenglow block marker (UpdateParent, BlockFooter, ...), not transactions.
-                        println!("slot {} block marker {:?}", ready.key.slot, kind);
-                    }
-                    Err(_) => {
-                        state.remove_batch(&ready.key).await;
-                        state.mark_suppressed(ready.key).await;
-                        continue;
-                    }
-                }
-                state.remove_batch(&ready.key).await;
-                if matches!(ready.source, ShredSource::Data) {
-                    state.mark_completed(ready.key).await;
+                    next = state.next_ready_segment(slot, version).await;
                 }
             }
         }

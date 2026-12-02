@@ -25,6 +25,8 @@ banned=(
   openssl openssl-sys native-tls hyper-tls
   # bzip2 (libbz2-rs-sys is under the bzip2-1.0.6 licence).
   bzip2 bzip2-sys libbz2-rs-sys
+  # The upstream ledger uses the RS codec's std feature and its unmaintained clock.
+  instant
 )
 # Banned below a version: the two vulnerabilities deny.toml ignores by id because they
 # reach only the dev-dependency solana-ledger. An ignore applies to the whole graph, so

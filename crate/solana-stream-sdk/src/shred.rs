@@ -37,7 +37,10 @@ use solana_pubkey::Pubkey;
 use solana_signature::{Signature, SIGNATURE_BYTES};
 use thiserror::Error;
 
+mod fec;
 mod merkle;
+pub use fec::recover_fec_set;
+pub(crate) use fec::FecData;
 pub mod wire;
 
 /// Agave's alias for [`wire`] (`shred::layout`). The readers it shares with
@@ -102,6 +105,9 @@ const _: () = assert!(DATA_SHRED_PAYLOAD_SIZE == 1203);
 pub enum ShredError {
     #[error("Invalid data size: {size}, payload: {payload}")]
     InvalidDataSize { size: u16, payload: usize },
+    /// An erasure batch failed the cross-shred consistency or parity checks.
+    #[error("Inconsistent FEC set")]
+    InconsistentFecSet,
     #[error("Invalid deshred set")]
     InvalidDeshredSet,
     /// The shred's place in its erasure batch is outside the batch or the slot.
