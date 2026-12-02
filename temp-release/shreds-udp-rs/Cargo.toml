@@ -1,6 +1,6 @@
 [package]
 name = "shreds-udp-rs-starter"
-version = "5.2.0"
+version = "5.2.1"
 description = "Rust UDP client for Solana Shredstream"
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
@@ -20,6 +20,6 @@ chrono = "0.4.42"
 dotenvy = "0.15"
 env_logger = "0.11.8"
 log = "0.4"
-solana-stream-sdk = { version = "5.2.0", features = ["udp"] }
+solana-stream-sdk = { version = "5.2.1", features = ["udp"] }
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "signal"] }
 

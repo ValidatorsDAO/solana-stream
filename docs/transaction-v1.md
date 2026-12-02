@@ -52,7 +52,7 @@ validator with the target bank feature set to assess execution validity.
 | Node client version in server tag | 10.0.0 | 10.0.0 |
 | Entry / message / transaction in SDK lockfile vs RC | 4.4.2 / 5.1.0 / 5.1.0 | 4.5.0-rc.1 / 6.0.0 / 6.0.0 |
 
-The repository pins the Agave 4.4.2 stable patch. Published Rust SDK 5.2.0
+Rust SDK 5.2.1 pins the Agave 4.4.2 stable patch. Rust SDK 5.2.0
 was built with 4.4.1. The upstream patch kept the Entry and shred wire
 implementations and the companion message and transaction majors. The UDP
 differential suite uses `solana-ledger` 4.4.2 as a development dependency.
