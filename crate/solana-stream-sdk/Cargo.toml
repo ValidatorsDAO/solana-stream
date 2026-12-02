@@ -46,7 +46,8 @@ yellowstone-grpc-client = { workspace = true }
 yellowstone-grpc-proto = { workspace = true }
 dashmap = { workspace = true }
 bytes = { workspace = true, optional = true }
-reed-solomon-erasure = { version = "6.0.0", optional = true }
+# Keep the codec's legacy parking_lot/instant chain in Agave test fixtures only.
+reed-solomon-erasure = { version = "6.0.0", default-features = false, optional = true }
 solana-entry = { workspace = true }
 solana-hash = { workspace = true, optional = true }
 solana-message = { workspace = true }
