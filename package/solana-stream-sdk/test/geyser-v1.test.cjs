@@ -1,6 +1,13 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { SubscribeUpdate } = require('@triton-one/yellowstone-grpc')
+const {
+  SubscribeUpdate,
+  SubscribeUpdateAccountInfo,
+  SubscribeUpdateDeshred,
+} = require('@triton-one/yellowstone-grpc')
+const {
+  signedV1Transfer,
+} = require('../../solana-entry-decoder/test/fixtures/wire.cjs')
 
 for (const config of [
   {},
@@ -30,40 +37,42 @@ for (const config of [
   })
 }
 
-const {
-  SubscribeUpdateAccountInfo,
-  SubscribeUpdateDeshred,
-} = require('@triton-one/yellowstone-grpc')
-
 for (const count of [64, 65, 96, 97]) {
   test(`Subscribe and SubscribeDeshred retain ${count} v1 account keys`, () => {
-    const accountKeys = Array.from({ length: count }, (_, i) =>
-      Buffer.alloc(32, i),
-    )
+    const { keys, signature, accounts, transfer } = signedV1Transfer(count)
     const transaction = {
-      signatures: [Buffer.alloc(64, 1)],
+      signatures: [signature],
       message: {
         header: {
           numRequiredSignatures: 1,
           numReadonlyUnsignedAccounts: count - 2,
         },
         versioned: true,
-        config: {},
-        accountKeys,
+        config: {
+          computeUnitLimit: 200000,
+          loadedAccountsDataSizeLimit: 64 * 1024 * 1024,
+        },
+        accountKeys: keys,
         recentBlockhash: Buffer.alloc(32),
-        instructions: [
-          { programIdIndex: count - 1, accounts: Buffer.from([count - 2]) },
-        ],
+        instructions: [{ programIdIndex: count - 1, accounts, data: transfer }],
       },
     }
     const update = SubscribeUpdate.fromPartial({
       transaction: {
         slot: '123',
-        transaction: { index: '9', transaction, meta: { fee: '5000' } },
+        transaction: {
+          signature,
+          index: '9',
+          transaction,
+          meta: { fee: '5000' },
+        },
       },
     })
     const deshred = SubscribeUpdateDeshred.fromPartial({
-      deshredTransaction: { slot: '123', transaction: { transaction } },
+      deshredTransaction: {
+        slot: '123',
+        transaction: { signature, transaction },
+      },
     })
     const confirmed = SubscribeUpdate.decode(
       SubscribeUpdate.encode(update).finish(),
@@ -76,12 +85,20 @@ for (const count of [64, 65, 96, 97]) {
     for (const stream of [confirmed, observed]) {
       assert.equal(stream.slot, '123')
       const message = stream.transaction.transaction.message
-      assert.ok(message.config)
+      assert.equal(message.config.computeUnitLimit, 200000)
+      assert.equal(message.config.loadedAccountsDataSizeLimit, 64 * 1024 * 1024)
+      assert.deepEqual(
+        Buffer.from(stream.transaction.transaction.signatures[0]),
+        signature,
+      )
       assert.deepEqual(
         message.accountKeys.map((k) => Buffer.from(k)),
-        accountKeys,
+        keys,
       )
-      assert.equal(message.instructions[0].programIdIndex, count - 1)
+      const ix = message.instructions[0]
+      assert.equal(ix.programIdIndex, count - 1)
+      assert.deepEqual(Buffer.from(ix.accounts), accounts)
+      assert.deepEqual(Buffer.from(ix.data), transfer)
     }
   })
 }
