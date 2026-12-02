@@ -1,4 +1,4 @@
-//! The SDK's shred decoder (`solana_stream_sdk::shred`) against `solana-ledger` 4.4.1,
+//! The SDK's shred decoder (`solana_stream_sdk::shred`) against `solana-ledger` 4.4.2,
 //! the code an Agave validator runs, on the same bytes: shreds Agave's `Shredder` makes,
 //! the same shreds corrupted byte by byte, and random bytes.
 //!

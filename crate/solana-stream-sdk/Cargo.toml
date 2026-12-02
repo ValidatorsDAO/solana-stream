@@ -1,6 +1,6 @@
 [package]
 name = "solana-stream-sdk"
-version = "5.2.0"
+version = "5.2.1"
 description = "Rust SDK for Solana streaming data"
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
@@ -14,7 +14,7 @@ categories = ["api-bindings", "network-programming"]
 [features]
 default = []
 # UDP shred reception, shred decoding and signature checks (`shred`), and deshredding.
-# The decoder is the SDK's own (Agave 4.4.1's shred format, checked against solana-ledger
+# The decoder is the SDK's own (Agave 4.4's shred format, checked against solana-ledger 4.4.2
 # in tests/shred_differential.rs), so this feature builds neither solana-ledger nor
 # RocksDB, OpenSSL or bzip2, and needs no [patch] or libclang. solana-rpc-client is for
 # block times (the SDK fetches no leader schedule); it uses reqwest with rustls.
@@ -29,6 +29,10 @@ udp = [
 ]
 
 [dependencies]
+# Tonic already builds both crates. Carry the minimum patched versions into
+# downstream lockfiles when applications update the SDK, without enabling features.
+h2 = { version = "0.4.21", default-features = false }
+rustls = { version = "0.23.47", default-features = false }
 futures = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
@@ -74,7 +78,7 @@ solana-signer = { workspace = true }
 lazy-lru = "0.1.4"
 solana-ledger = { workspace = true }
 solana-nohash-hasher = "0.2.1"
-solana-perf = "=4.4.1"
+solana-perf = "=4.4.2"
 
 
 [[test]]

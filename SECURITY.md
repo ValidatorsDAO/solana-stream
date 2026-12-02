@@ -45,6 +45,26 @@ migration belongs in a breaking release. Validator test tooling and starter
 applications also use it.
 [RustSec maintenance notice](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
 
+## Updating an application's dependencies
+
+Rust applications resolve the SDK within their own Cargo.lock. The SDK's minimum
+versions for HTTP/2, TLS and protobuf decoding ensure that updating the SDK also
+selects the corresponding protocol fixes. Applications staying on SDK 5.2.0 can
+update compatible packages in their own lockfile with Cargo. Inspect the result
+with `cargo tree -i h2`, `cargo tree -i rustls`, and `cargo audit`. A prebuilt
+Node addon needs a rebuilt binary to incorporate Rust dependency changes.
+
+A scan of the full workspace lock includes optional and development packages.
+The optional RocksDB zlib backend previously locked libz-sys 1.1.31. The lock
+now resolves the patched 1.1.33. The normal UDP graph excludes RocksDB.
+[libz-sys advisory](https://rustsec.org/advisories/RUSTSEC-2026-0544.html)
+
+Three additional lockfile warnings warrant keeping their dependency paths visible:
+
+- `reed-solomon-erasure` 6.0.0, used by UDP recovery, requires `lru` 0.7.x. The patched LRU version is 0.18.2 or newer. The codec uses `get` and `put` with `Vec<usize>` keys. The reported failure requires a key destructor that panics during `pop`. Reassess when the codec changes its cache. [LRU advisory](https://rustsec.org/advisories/RUSTSEC-2026-0253.html)
+- Legacy `rand` 0.7.3 comes through the validator test oracle's precompile verifier. The locked feature graph omits `rand`'s logging feature, required for the reported issue. [rand advisory](https://rustsec.org/advisories/RUSTSEC-2026-0097.html)
+- Legacy `memmap2` 0.5.10 is a dependency of validator-side genesis tooling. It is absent from the standalone UDP consumer's normal/build graph. The patched 0.9.x line is outside the legacy parent's requirement. [memmap2 advisory](https://rustsec.org/advisories/RUSTSEC-2026-0186.html)
+
 ## What the repository checks
 
 - `scripts/run-gitleaks.sh` scans the whole history for credentials and
