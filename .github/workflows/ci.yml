@@ -110,7 +110,12 @@ jobs:
               cd "$dir"
               pnpm install
               # A TS build can succeed even if a published native addon fails to load at startup.
-              node --input-type=module -e 'import { ShredsClient, decodeSolanaEntries } from "@validators-dao/solana-stream-sdk"; import assert from "node:assert/strict"; assert.equal(typeof ShredsClient, "function"); assert.deepEqual(decodeSolanaEntries(Buffer.alloc(8)), [])'
+              node --input-type=module -e '
+                import assert from "node:assert/strict"
+                import { ShredsClient, decodeSolanaEntries } from "@validators-dao/solana-stream-sdk"
+                assert.equal(typeof ShredsClient, "function")
+                assert.deepEqual(decodeSolanaEntries(Buffer.alloc(8)), [])
+              '
               pnpm exec tsc --noEmit -p .
               pnpm run --if-present test
               pnpm build
