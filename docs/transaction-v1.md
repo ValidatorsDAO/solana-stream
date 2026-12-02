@@ -54,7 +54,9 @@ validator with the target bank feature set to assess execution validity.
 
 The two server schemas differ in two additions. Older clients skip optional
 `SubscribeUpdateAccountInfo.txn_index` (field 9). Reward type 7
-(`BlockRevenueSharing`) survives binary decoding as a number. The Node 10
+(`BlockRevenueSharing`) survives binary decoding as a number. Rust callers can
+read the raw `Reward.reward_type` value when the generated enum has no
+corresponding variant. The Node 10
 protobuf JSON helper renders it as `UNRECOGNIZED`. Applications needing
 those named fields will need a client built with the new schema. The SDK
 retains its released client dependencies and public Solana types.
@@ -67,7 +69,9 @@ contact-info consumer. Applications subscribing to gossip can coalesce
 unchanged contact values per node while processing removals, snapshots and
 sequence revisions. SDK transaction and slot streams retain their existing
 reconnect/replay semantics. Availability of `SubscribeDeshred` depends on the
-provider. The checked-in TypeScript 4.1.0 wrapper and published Rust 5.0.0
+provider. Endpoint verification and test evidence are tracked in
+[the compatibility PR](https://github.com/ValidatorsDAO/solana-stream/pull/145).
+The checked-in TypeScript 4.1.0 wrapper and published Rust 5.0.0
 transport helpers set both receive windows to 16 MiB. Published npm 4.0.0
 requires explicit channel options for that profile.
 
