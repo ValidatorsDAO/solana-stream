@@ -43,7 +43,7 @@ The repository version adds `SHREDS_UDP_RECOVERY_MODE` to the Rust UDP receiver.
 For a latency-sensitive consumer running the workspace example:
 
 ```bash
-SHREDS_UDP_RECOVERY_MODE=data-only cargo run -p shreds-udp-rs --bin generic_logger
+SHREDS_UDP_RECOVERY_MODE=data-only cargo run --release -p shreds-udp-rs --bin generic_logger
 ```
 
 Set `SHREDS_UDP_RECOVERY_MODE=recover` for the coverage-oriented receiver, or leave it unset to preserve the existing behavior. With either mode, complete received data remains subject to the configured data-shred checks. `require_code_match: true` explicitly requests full FEC verification and requires `recover`. Create a new receiver state to change modes.
