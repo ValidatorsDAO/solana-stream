@@ -55,3 +55,21 @@ jobs:
           pnpm pack --pack-destination "$RUNNER_TEMP"
           tar -xf "$RUNNER_TEMP"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
           node bench/stream.cjs "$RUNNER_TEMP/package" 256 64 8
+      - name: Check out the comparison revision
+        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: comparison
+          persist-credentials: false
+      - name: Compare release callback delivery on the same runner
+        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/package/solana-shreds-client/target
+        run: |
+          cargo build --release --manifest-path comparison/package/solana-shreds-client/Cargo.toml
+          cp "$CARGO_TARGET_DIR/release/libsolana_shreds_client.so" "$RUNNER_TEMP/base.node"
+          for variant in base.node package package base.node base.node package; do
+            echo "Benchmarking $variant"
+            node package/solana-shreds-client/bench/stream.cjs "$RUNNER_TEMP/$variant" 8192 8192 32
+          done
