@@ -6,7 +6,7 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "packageManager": "pnpm@11.7.0",
+  "packageManager": "pnpm@11.29.0",
   "scripts": {
     "check:endpoints": "node scripts/check-erpc-endpoints.mjs"
   },
@@ -22,7 +22,7 @@
   "devDependencies": {
     "husky": "9.1.7",
     "prettier": "3.8.4",
-    "tsx": "4.22.4",
+    "tsx": "4.23.15",
     "turbo": "2.10.0",
     "typescript": "6.0.3"
   }

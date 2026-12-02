@@ -106,7 +106,15 @@ jobs:
           set -euo pipefail
           for dir in temp-release/geyser-ts temp-release/shreds-ts; do
             echo "::group::$dir"
-            (cd "$dir" && pnpm install && pnpm exec tsc --noEmit -p . && pnpm run --if-present test && pnpm build)
+            (
+              cd "$dir"
+              pnpm install
+              # A TS build can succeed even if a published native addon fails to load at startup.
+              node --input-type=module -e 'import { ShredsClient, decodeSolanaEntries } from "@validators-dao/solana-stream-sdk"; import assert from "node:assert/strict"; assert.equal(typeof ShredsClient, "function"); assert.deepEqual(decodeSolanaEntries(Buffer.alloc(8)), [])'
+              pnpm exec tsc --noEmit -p .
+              pnpm run --if-present test
+              pnpm build
+            )
             echo "::endgroup::"
           done
 

@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "type": "module",
   "engines": {
-    "pnpm": ">=10",
+    "pnpm": "^10.34.5 || >=11.11.0",
     "npm": "please_use_pnpm_instead",
     "node": ">=22",
     "version": "0.0.1"
@@ -35,7 +35,7 @@
     "@types/node": "24.13.2",
     "prettier": "3.8.4",
     "tsup": "9.0.0",
-    "tsx": "4.22.4",
+    "tsx": "4.23.15",
     "typescript": "6.0.3"
   }
 }
