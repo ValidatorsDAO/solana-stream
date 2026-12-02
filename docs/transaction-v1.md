@@ -1,5 +1,73 @@
 # Transaction v1 migration
 
+## Agave 4.5 and SIMD-0596
+
+The v4.5 CLI creates v1 transactions by default. On standard Agave banks,
+SIMD-0596 raises the v1 lock limit from 64 to 96 when the bank activates
+`8ZVMrzG6pPBREHMbHNyrErKJsXA7b1vg9e1iycSooCeY`. The limit includes the
+payer, programs, and all other addresses. Legacy and v0 retain 64. Every v1
+transaction still has to fit in 4,096 bytes. The SDK decodes observations and
+leaves admission decisions to the bank.
+[Activation update](https://www.anza.xyz/blog/solana-mainnet-activation-update-agave-v4-5) ·
+[SIMD-0596](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0596-increase-txv1-account-lock-limit-to-96.md) ·
+[Agave bank limits](https://github.com/anza-xyz/agave/blob/a114a93bab6db80ac7964ee8c73af5859f0d26aa/runtime/src/bank.rs#L3884-L3903)
+
+On 2026-12-02, finalized `getAccountInfo` for the gate returned `null` on
+mainnet-beta at slot 476473811 (RPC 4.4.2), testnet at 471296027 (4.4.2),
+and devnet at 528580231 (4.5.0-beta.0). Check the feature account on the
+target cluster for current activation.
+
+### Signed transaction checks
+
+Local tests used the official Darwin arm64 `solana-test-validator` binaries
+and one signed System Program transfer per row, with the highest-index key as
+the program. `simulateTransaction` used the local bank's recent blockhash,
+a genesis-funded payer, and signature verification. The inactive RC node
+used `--deactivate-feature` with the gate above.
+
+| Static keys | Tx bytes | 4.4.2 | 4.5.0-rc.1 inactive | 4.5.0-rc.1 active |
+| ---: | ---: | --- | --- | --- |
+| 64 | 2,241 | Success | Success | Success |
+| 65 | 2,274 | Sanitize failure | TooManyAccountLocks | Success |
+| 96 | 3,297 | Sanitize failure | TooManyAccountLocks | Success |
+| 97 | 3,330 | Sanitize failure | Sanitize failure | Sanitize failure |
+
+All four are representable on the wire. The Rust Shreds entry decoder, UDP
+reassembly, program and authority watches, and Node native entry decoder are
+tested at all four sizes, including the boundary input rejected by every bank.
+The released native decoder 2.5.0 also passed on Node 24, Darwin arm64.
+The Rust SDK's public message and transaction types remain on 5.x. Calling
+their v1 sanitization API separately applies its 64-address maximum. Use a
+validator with the target bank feature set to assess execution validity.
+
+### Yellowstone wire compatibility
+
+| Component | SDK / earlier server | Agave 4.5 release candidate |
+| --- | --- | --- |
+| Validator / Yellowstone server | 4.4.2 / 17.0.3 | 4.5.0-rc.1 / 18.0.0-rc5 |
+| Yellowstone Rust client / proto in server tag | 17.0.0 / 14.0.1 | 17.0.0 / 15.0.0-rc1 |
+| Node client version in server tag | 10.0.0 | 10.0.0 |
+| Entry / message / transaction in SDK lockfile vs RC | 4.4.1 / 5.1.0 / 5.1.0 | 4.5.0-rc.1 / 6.0.0 / 6.0.0 |
+
+The two server schemas differ in two additions. Older clients skip optional
+`SubscribeUpdateAccountInfo.txn_index` (field 9). Reward type 7
+(`BlockRevenueSharing`) survives binary decoding as a number. The Node 10
+protobuf JSON helper renders it as `UNRECOGNIZED`. Applications needing
+those named fields will need a client built with the new schema. The SDK
+retains its released client dependencies and public Solana types.
+[Yellowstone schema comparison](https://github.com/rpcpool/yellowstone-grpc/compare/dea99a2ef5d1cac18ad75a3bd52b48b6a000bd40...eed7b3cec0396a5bc0d59771079fad7564c0d493) ·
+[Agave RC dependencies](https://github.com/anza-xyz/agave/blob/a114a93bab6db80ac7964ee8c73af5859f0d26aa/Cargo.toml)
+
+The upstream Rust client exposes a separate `subscribe_gossip` stream. SDK
+samples subscribe to transaction, slot and account updates and have no
+contact-info consumer. Applications subscribing to gossip can coalesce
+unchanged contact values per node while processing removals, snapshots and
+sequence revisions. SDK transaction and slot streams retain their existing
+reconnect/replay semantics. Availability of `SubscribeDeshred` depends on the
+provider. The checked-in TypeScript 4.1.0 wrapper and published Rust 5.0.0
+transport helpers set both receive windows to 16 MiB. Published npm 4.0.0
+requires explicit channel options for that profile.
+
 ## Released
 
 Rust SDK 2.0.0 (crates.io `solana-stream-sdk`), Node.js SDK/client 2.0.0
