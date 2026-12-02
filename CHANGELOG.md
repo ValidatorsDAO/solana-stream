@@ -2,13 +2,19 @@
 
 ## Unreleased
 
-- The Shreds native client **2.0.1** release candidate removes per-byte intermediate JSON values while retaining the existing Node callback format. The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
+- The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
 - The maintained trade starter can restore positions using an operator-supplied paginated discovery adapter with finalized point reads. Configure it before moving to an RPC backend that removes the v4 account scans. [Position restore](temp-release/trade-app/README.md#position-restore).
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - npm `@validators-dao/solana-stream-sdk` **4.1.0** (the version on `main`; not published yet, npm serves 4.0.0): `GeyserClient` is now a subclass of the Yellowstone `Client` that opens 16 MiB HTTP/2 stream and connection receive windows with adaptive windows off, where it was the upstream `Client` itself. The constructor takes the same arguments, and channel options you pass win. New exports `geyserChannelOptions`, `DEFAULT_GEYSER_CHANNEL_OPTIONS` and `HIGH_THROUGHPUT_GRPC_WINDOW_BYTES` (#133).
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moves to the published SDK 5.0.0: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` move to the published SDK 5.0.0 (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and keep it at `=4.4.1`, the version the SDK pins.)
 - `client/shreds-rs`'s README names SDK 5.0, which it builds against in this workspace (it said 4.0). The repository README has a "What's New in v5.0.0 (Rust)" section, says the 16 MiB gRPC windows are in crates.io 5.0.0 and not yet on npm, and its `ShredstreamClient` example targets 5.0.0.
+
+## Native Shreds client 2.0.1 - 2026-12-02
+
+Published [`@validators-dao/solana-shreds-client` 2.0.1 on npm](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.0.1). The registry tarball matches the four-platform artifact produced from commit `6adc2cd5a3d1f189cb57afb9512de5ef00193817`. The [native package workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46853270558) exercised the packed callback on macOS and Linux, each on x64 and ARM64.
+
+The client serializes a borrowed byte slice directly to the existing JSON callback. Same-host throughput rose from 6,965 to 23,975 messages/s for 8 KiB messages with 32 outstanding. Time from server write to callback entry at p99 fell from 4.659 to 1.513 ms. [Measurement conditions](docs/performance.md#shreds-native-callback).
 
 ## Rust SDK 5.1.0 - 2026-12-02
 
