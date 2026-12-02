@@ -116,3 +116,24 @@ fn exposes_yellowstone_alpenglow_updates() {
         Some(true)
     );
 }
+
+#[test]
+fn proto14_handles_additions_from_yellowstone_18() {
+    use solana_stream_sdk::yellowstone_grpc_proto::{
+        prelude::SubscribeUpdateAccountInfo,
+        prost::Message as _,
+        solana::storage::confirmed_block::{Reward, RewardType},
+    };
+
+    // Proto 15 adds txn_index (field 9) to the account info. The released
+    // proto 14 reader skips it and preserves the lamports (field 2).
+    let account = SubscribeUpdateAccountInfo::decode(&[0x10, 42, 0x48, 9][..]).unwrap();
+    assert_eq!(account.lamports, 42);
+    assert_eq!(account.encode_to_vec(), [0x10, 42]);
+
+    // Reward.reward_type (field 4) stores the raw enum number in prost.
+    let reward = Reward::decode(&[0x20, 7][..]).unwrap();
+    assert_eq!(reward.reward_type, 7);
+    assert!(RewardType::try_from(reward.reward_type).is_err());
+    assert_eq!(reward.encode_to_vec(), [0x20, 7]);
+}
