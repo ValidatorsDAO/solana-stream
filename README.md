@@ -60,7 +60,7 @@ cp .env.example .env
 cargo run
 ```
 
-For a Rust application, add `solana-stream-sdk = "5.0.0"` to your `Cargo.toml`, then follow the [Shreds example](client/shreds-rs/README.md) or [Geyser example](client/geyser-rs/README.md).
+For a Rust application, add `solana-stream-sdk = "5.1.0"` to your `Cargo.toml`, then follow the [Shreds example](client/shreds-rs/README.md) or [Geyser example](client/geyser-rs/README.md).
 
 ### 3. Rust: receive UDP Shreds
 
@@ -77,8 +77,8 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 
 - **Resilient Geyser subscriptions:** Rust `subscribe_with_reconnect` and TypeScript `subscribeWithReconnect` expose disconnections and partial banks, with replay support. Consumers must handle replayed updates idempotently.
 - **Modern Solana data formats:** Supports Transaction v1 and Alpenglow block markers; see the [compatibility notes](#versions-and-compatibility).
-- **High-throughput Rust gRPC configuration:** Rust SDK 5.0 uses 16 MiB HTTP/2 receive windows for `ShredstreamClient::connect`; use `tune_geyser_grpc_builder` for the upstream Geyser builder.
-- **Composable UDP processing:** The Rust `udp` feature offers shred decoding, FEC assembly, deshredding, program watchers, and custom sinks without pulling `solana-ledger` into consumer builds.
+- **High-throughput Rust gRPC configuration:** Rust SDK 5.x uses 16 MiB HTTP/2 receive windows for `ShredstreamClient::connect`; use `tune_geyser_grpc_builder` for the upstream Geyser builder.
+- **Composable UDP processing:** The Rust `udp` feature offers shred decoding, fixed 32:32 FEC recovery, deshredding, program watchers, and custom sinks without pulling `solana-ledger` into consumer builds.
 
 [Performance measurements and methodology](docs/performance.md) include the scope and limitations of the published local benchmarks.
 
@@ -86,10 +86,10 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 
 | Package | Published version (as of 2026-12-02) | Notes |
 | --- | --- | --- |
-| [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk) (Rust) | **5.0.0** | UDP decoder migration and Rust gRPC receive-window defaults; [v5 migration](docs/migration-v5.md) |
+| [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/5.1.0) (Rust) | **5.1.0** | Fixed 32:32 FEC recovery and slot-based shred validation. [UDP guide](docs/udp-shreds.md) · [v5 migration](docs/migration-v5.md) |
 | [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.0.0** | `4.1.0` is in the repository source but **not yet published to npm**; npm 4.0 does **not** include the new 16 MiB Geyser defaults |
 
-The two packages **do not share a release version**. Check the package-registry badges above for newer releases. Rust 5.0 requires Rust **1.98.1+**; the repository pins **1.99.1**. TypeScript requires Node.js **22+**.
+The two packages **do not share a release version**. Check the package-registry badges above for newer releases. Rust SDK 5.1.0 requires Rust **1.98.1+**; the repository pins **1.99.1**. TypeScript requires Node.js **22+**.
 
 ### Important behavior
 
