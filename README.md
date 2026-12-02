@@ -84,7 +84,7 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 
 ## Versions and compatibility
 
-| Package | Published version (as of 2026-11-18) | Notes |
+| Package | Published version (as of 2026-12-02) | Notes |
 | --- | --- | --- |
 | [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk) (Rust) | **5.0.0** | UDP decoder migration and Rust gRPC receive-window defaults; [v5 migration](docs/migration-v5.md) |
 | [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.0.0** | `4.1.0` is in the repository source but **not yet published to npm**; npm 4.0 does **not** include the new 16 MiB Geyser defaults |

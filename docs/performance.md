@@ -10,13 +10,71 @@ These results describe **separate local benchmarks**, not a single end-to-end sp
 
 **Methodology and test artifacts:** [PR #129](https://github.com/ValidatorsDAO/solana-stream/pull/129). These measurements are independent and must not be multiplied or combined.
 
+## Agave 4.5 audit
+
+### UDP observations and erasure recovery
+
+Two release binaries replayed the same signed Agave slot with two FEC sets. Each ordered replay yielded one transaction. With four data shards missing per set, surviving data reversed and a duplicate included, the baseline delivered 0/128 transactions and the candidate delivered 128/128. Both delivered 128/128 on ordered input and 896/896 in the loopback test.
+
+| Captured replay, first matched process pair | Rust 5.0 baseline | Candidate |
+| --- | ---: | ---: |
+| Ordered internal packet handling p50/p95/p99/p99.9 (µs) | 0.458 / 7.000 / 4,030 / 20,097 | 0.417 / 4.833 / 4,340 / 25,123 |
+| Loss/reordering internal p50/p95/p99/p99.9 (µs) | 0.792 / 19.167 / 8,028 / 39,946 | 0.791 / 454.833 / 20,117 / 101,055 |
+| Loopback first send to first decoded transaction p50/p95/p99/p99.9 (ms) | 67.7 / 487.8 / 992.9 / 1,904.8 | 26.0 / 219.2 / 325.4 / 738.5 |
+| Allocations per ordered / loss datagram | 1.84 / 3.26 | 1.86 / 5.11 |
+
+Concurrent native builds affected timing on this Apple M2 Max. Across two runs per binary, ordered throughput ranges overlapped (1,622–7,239 vs 3,082–6,729 datagrams/s). Loss now incurs reconstruction work. The baseline did less work and delivered no transaction on that input. A separate reverse-order slot-assembly measurement recorded 757 → 118 allocations per slot. Recovery from exactly 32 independent shards avoided a second parity pass. With 16 data shards missing this reduced CPU time from 1,474 to 1,076 µs per FEC relative to the initial implementation in the PR. [Full results, fixtures and reproduction commands](https://github.com/ValidatorsDAO/solana-stream/pull/150)
+
+The optional UDP block-time monitor now samples the first accepted data shred for a slot. In a 65,536-observation test interleaving eight slots, SDK-owned timestamp records fell from 65,536 to eight and placeholder string capacity from 983,040 bytes to zero. At most 128 SDK samples wait for an RPC result; the monitor expires old samples, rotates retries and allows two concurrent RPC requests per shared cache. Its moving average now describes sampled slots. This diagnostic uses RPC block time and the local wall clock. The loopback timings above use a monotonic clock. [Latency monitor change](https://github.com/ValidatorsDAO/solana-stream/pull/153)
+
+### Transaction watcher
+
+The built-in Pump.fun mint finder used Base58 formatting to test whether a candidate mint was the System Program address. Comparing the binary public keys removes that conversion. The same code path now recognizes the canonical Token-2022 program ID. Custom mint finders retain their callback behavior.
+
+The release-mode harness measures already-decoded, synthetic transactions in batches of 100. On an Apple M2 Max with Rust 1.99.1, each process warmed up 1,000 batches per hit rate and measured 20,000. The table gives medians across three runs per binary, interleaved on the same host.
+
+| Program hits | Throughput before → after (M transactions/s) | Median before → after per 100 transactions |
+| --- | --- | --- |
+| 0% | 1.52 → 1.86 | 10.04 → 10.04 µs |
+| 10% | 1.59 → 1.90 | 15.21 → 13.25 µs |
+| 100% | 0.43 → 0.49 | 60.83 → 39.42 µs |
+
+For 100% hits, batch p95/p99/p99.9 went from 461/3547/21676 µs to 350/3370/18871 µs. Process CPU time for all three hit rates went from 1.86 to 1.40 seconds. Host scheduling affected the tails and the miss-only throughput. The changed comparison executes only on the hit path. Reproduce with `cargo run -p solana-stream-sdk --release --example program_watch_bench`. [Watcher change and measurement conditions](https://github.com/ValidatorsDAO/solana-stream/pull/149)
+
+### Shreds native callback
+
+The native Shreds gRPC client serializes a borrowed byte slice directly into the published JSON callback format. For a deterministic 8 KiB payload, the original serializer made 17 allocator calls and requested 328,315 bytes. The borrowed serializer made 9 calls and requested 65,408 bytes. At 64 KiB the counts were 20 → 12 calls and 2,622,075 → 524,160 bytes. These measurements count Rust allocator requests including reallocations during serialization. They exclude the JS runtime and queued callback strings.
+
+The loopback harness timestamps a server write and its corresponding JavaScript callback, checks the entire JSON result including ordering, and reports throughput, percentiles, CPU time and process peak RSS. The sender limits outstanding messages to the chosen burst size. Applications that parse JSON, perform asynchronous work or receive from a remote provider have additional costs. The native addon uses a nonblocking threadsafe callback queue. Its memory use can grow when the event loop cannot keep up. [Native harness and comparison](https://github.com/ValidatorsDAO/solana-stream/pull/148)
+
+On a single Linux x64 Actions runner, each binary delivered all 8,192 messages in each of three interleaved release runs. Every message carried 8 KiB and the sender allowed 32 outstanding. Each process warmed up on 256 messages. The base delivered 6,965 messages/s and the candidate 23,975. Median run p50/p95/p99/p99.9 went from 2.383/4.370/4.659/4.815 ms to 0.688/1.377/1.513/1.576 ms. Process CPU time fell from 1,356 ms to 523 ms. Peak RSS rose from 75,004 to 76,032 KiB. [Same-runner comparison](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46836938913/job/143307754805)
+
+A candidate ARM64 addon built on macOS 26 also loaded on macOS 27.2 with Node 24.22.3. On the public Shreds example endpoint it delivered 64 messages in 2.388 seconds. The published entry decoder read 1,816 transactions with zero decode errors. The service did not expose a validator version in this subscription.
+
+### Geyser handler queue
+
+The TypeScript Geyser starter used a bounded waiting queue but started asynchronous handlers without waiting for them. A slow handler could accumulate a promise for every accepted update, and a replay could reach user code while an earlier bank invalidation was pending. The starter now processes returned promises in arrival order, keeps the synchronous drain path, and stops if the control-event reserve is exhausted.
+
+With a blocked handler, 4,096 updates delivered in bursts of 64, and a waiting capacity of 128, the old runner started 4,096 handlers concurrently. The new runner ran one, queued 128, and dropped the other 3,967 according to the existing data-overflow policy. All accepted updates completed when the handler resumed. In a separate synchronous one-million-update run with metrics off, no data was dropped. Median throughput over seven alternating rounds on Node 24.22.3 went from 130,240 to 241,509 updates/s. [Handler benchmark, configuration and limitations](https://github.com/ValidatorsDAO/solana-stream/pull/151)
+
 ## gRPC flow control
 
 A small HTTP/2 receive window may throttle an otherwise fast streaming consumer. SDK 5.0.0 configures **16 MiB stream and connection receive windows** with adaptive sizing disabled for Rust `ShredstreamClient::connect`. Rust consumers using the upstream re-exported `GeyserGrpcClient` need to apply `tune_geyser_grpc_builder` themselves.
 
-The TypeScript `GeyserClient` applies these defaults in the **4.1.0 source code on `main`**. As of 2026-11-18, **npm 4.0.0 is the published package and does not include this change**. Check [npm](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) for subsequent releases. Endpoint and channel options can be overridden by callers.
+The TypeScript `GeyserClient` applies these defaults in the **4.1.0 source code on `main`**. As of 2026-12-02, **npm 4.0.0 is the published package and does not include this change**. Check [npm](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) for subsequent releases. Endpoint and channel options can be overridden by callers.
 
 Receive-window tuning does not override server limits, prevent UDP packet loss, or fix an overloaded consumer. See the [ERPC flow-control explanation](https://erpc.global/en/faq/grpc/general/) for details.
+
+## Audit decisions
+
+| Path | Decision and operational consequence |
+| --- | --- |
+| UDP receive and validation | Keep structural parsing, Merkle verification for recovery and explicit leader verification boundaries. The public raw datagram owns its bytes. An ownership change here would affect receivers retaining a datagram and needs a separate end-to-end comparison. |
+| Reed–Solomon | Use the fixed interoperable codec only when the input threshold is met. Direct observations can complete without waiting for parity. Recovery adds CPU work during loss and can delay subsequent datagrams on a single receive task. |
+| Yellowstone transport | Retain separate 16 MiB connection and stream windows and existing caller overrides. A larger receive window or compression would need a same-provider comparison under the target RTT and stream mix. |
+| Reconnect and replay | A replay may resend transactions. The TypeScript starter awaits asynchronous invalidations in stream order. Applications own idempotency, fork rollback and the handling of data dropped under sustained overload. |
+| Entry decoding at the JS boundary | The native decoder borrows its input Buffer and returns the existing JSON shape, including decimal-string v1 priority fees. Synchronous decoding and JS object creation still cost event-loop time. A new binary or worker API needs its own ownership and cancellation contract. |
+| Rust code generation | Keep portable release settings and existing library implementations. No additional target-specific CPU requirements or production unsafe code were needed for the measured changes. |
 
 ## Rust UDP dependencies in v5
 

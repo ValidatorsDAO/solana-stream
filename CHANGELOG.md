@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Agave v4.5 compatibility and performance
+
+- Rust `solana-stream-sdk` **5.1.0** release candidate adds fixed 32:32 erasure recovery, effective-slot shred validation policies and a way to drain ready segments after reordered arrivals. Existing observation mode still exposes complete data before coding parity is available. See [UDP activation, recovery and authentication](docs/udp-shreds.md).
+- Verified signed Transaction v1 decoding across Rust, Node and the stream representations at 64, 65, 96 and 97 accounts. The Agave version and SIMD-0596 gate determine execution validity. See [the compatibility matrix and upstream client limits](docs/transaction-v1.md).
+- The optional UDP block-time monitor samples the first accepted data shred per slot and bounds its RPC backlog. The reported average now describes a bounded sample of slots.
+- Corrected the Token-2022 ID in the Rust default mint watcher. The built-in Pump.fun finder and detailer compare binary System Program keys, avoiding Base58 formatting for each candidate mint.
+- The Shreds native client **2.0.1** release candidate removes per-byte intermediate JSON values while retaining the existing Node callback format. The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
+- The maintained trade starter can restore positions using an operator-supplied paginated discovery adapter with finalized point reads. Configure it before moving to an RPC backend that removes the v4 account scans. [Position restore](temp-release/trade-app/README.md#position-restore).
+- Updated Rust and npm dependency resolutions and the standalone trade starter's security floors. The default Rust SDK omits its direct chrono dependency. [Supported build and advisory scope](SECURITY.md).
+
+
 - npm `@validators-dao/solana-stream-sdk` **4.1.0** (the version on `main`; not published yet, npm serves 4.0.0): `GeyserClient` is now a subclass of the Yellowstone `Client` that opens 16 MiB HTTP/2 stream and connection receive windows with adaptive windows off, where it was the upstream `Client` itself. The constructor takes the same arguments, and channel options you pass win. New exports `geyserChannelOptions`, `DEFAULT_GEYSER_CHANNEL_OPTIONS` and `HIGH_THROUGHPUT_GRPC_WINDOW_BYTES` (#133).
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moves to the published SDK 5.0.0: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` move to the published SDK 5.0.0 (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and keep it at `=4.4.1`, the version the SDK pins.)

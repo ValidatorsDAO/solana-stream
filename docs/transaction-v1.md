@@ -146,24 +146,17 @@ a JavaScript-only package update cannot replace an older native decoder.
 
 ### Building Linux native addons from source
 
-Install Zig 0.15.2 and the Rust targets below, then run the normal package scripts
-from the repository root after `pnpm install`:
+For the Shreds client, run the **Native Shreds package** workflow on the candidate
+commit to prepare the four-platform release tarball. The GNU ARM64 distribution
+build uses native GNU ld with glibc 2.17 to retain Rust 1.99's Cortex-A53 linker
+workaround. The local ARM64 Zig build can reject that flag.
+[Shreds package and release instructions](../package/solana-shreds-client/README.md#preparing-a-release-tarball)
 
-```bash
-rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
-pnpm --dir package/solana-entry-decoder run build:linux:x64
-pnpm --dir package/solana-entry-decoder run build:linux:arm64
-pnpm --dir package/solana-shreds-client run build:linux:x64
-pnpm --dir package/solana-shreds-client run build:linux:arm64
-```
-
-The scripts target glibc 2.17 and keep build-time tools such as `protoc` on the
-host compiler during cross-compilation. The current addons do not link OpenSSL;
-these builds no longer require a separate OpenSSL build. Set `HOST_CC` and
-`HOST_CXX` if the host C/C++ compilers are not available as `cc` and `c++`, and
-use `CARGO_BUILD_JOBS` to override the default of four build jobs.
-
-A successful cross-build does not replace runtime testing on the target machine.
+For a host-native build of either addon, run `pnpm install --frozen-lockfile`
+at the repository root, then `pnpm exec napi build --platform --release dist`
+inside its package directory. The Linux x64 cross-build script uses Zig 0.15.2
+and the `x86_64-unknown-linux-gnu` Rust target. It builds host tools such as
+`protoc` with `HOST_CC` and `HOST_CXX` when cross-compiling.
 
 ## Provider independence
 
