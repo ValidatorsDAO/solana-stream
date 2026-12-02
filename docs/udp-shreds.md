@@ -29,7 +29,7 @@ GENERIC_WATCH_PROGRAM_IDS=YOUR_PROGRAM_ID \
 
 Point your Shreds sender at the listener's `ip:port`. No packets means no events to decode. The default binary (`cargo run -p shreds-udp-rs`) uses the pump.fun-oriented convenience watcher; use `generic_logger` for a general starting point.
 
-The [standalone UDP starter](../temp-release/shreds-udp-rs/README.md) uses the published 5.2.0 crate and supports both recovery modes. Its `udp` build requires neither `solana-ledger`, RocksDB nor libclang.
+The [standalone UDP starter](../temp-release/shreds-udp-rs/README.md) uses the published 5.2.1 crate and supports both recovery modes. Its `udp` build requires neither `solana-ledger`, RocksDB nor libclang.
 
 ## Choose a recovery mode
 
