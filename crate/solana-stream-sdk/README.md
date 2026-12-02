@@ -58,7 +58,7 @@ The SDK includes a simple Rust sample; use the `generic_logger` binary to watch 
   format between validators.
 - Trade-off: pre-finalization data can be missing/out-of-order/failed—handle that as part of the
   speed bargain.
-- The optional latency monitor uses a DashMap-backed slot tracker to reduce lock contention.
+- The optional latency monitor samples the first accepted data shred per slot and bounds pending slots and concurrent RPC lookups. See [UDP monitoring](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/udp-shreds.md#optional-block-time-latency-monitor).
 
 Note: the shared Shreds gRPC endpoint runs over TCP, so it’s slower than UDP Shreds.
 
