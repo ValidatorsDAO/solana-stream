@@ -66,7 +66,7 @@ impl SlotSampler {
 
 struct BlockTimeLookup {
     rpc: RpcClient,
-    slots: [AsyncMutex<Option<(u64, i64)>>; CACHE_SLOTS],
+    slots: [AsyncMutex<Option<(u64, DateTime<Utc>)>>; CACHE_SLOTS],
     requests: Semaphore,
 }
 
@@ -87,7 +87,7 @@ impl BlockTimeCache {
         }))
     }
 
-    async fn get_block_time(&self, slot: u64) -> Option<i64> {
+    async fn get_block_time(&self, slot: u64) -> Option<DateTime<Utc>> {
         // The small cache also serializes lookups for the same key. Cancelling a lookup
         // releases both guards, so a later task can retry it.
         let mut cached = self.0.slots[slot as usize % CACHE_SLOTS].lock().await;
@@ -98,7 +98,11 @@ impl BlockTimeCache {
         }
         let _request = self.0.requests.acquire().await.ok()?;
         match self.0.rpc.get_block_time(slot).await {
-            Ok(time) => {
+            Ok(timestamp) => {
+                let Some(time) = DateTime::from_timestamp(timestamp, 0) else {
+                    error!("Invalid block time for slot {slot}");
+                    return None;
+                };
                 *cached = Some((slot, time));
                 Some(time)
             }
@@ -127,7 +131,7 @@ impl Monitor {
     async fn poll<F, Fut>(&mut self, pending: &TransactionsBySlot, now: DateTime<Utc>, lookup: F)
     where
         F: Fn(u64) -> Fut,
-        Fut: Future<Output = Option<i64>>,
+        Fut: Future<Output = Option<DateTime<Utc>>>,
     {
         let oldest = now - MAX_AGE;
         pending.retain(|_, samples| {
@@ -157,11 +161,7 @@ impl Monitor {
             })
             .buffer_unordered(RPC_CONCURRENCY);
         while let Some((slot, time)) = lookups.next().await {
-            let Some(timestamp) = time else {
-                continue;
-            };
-            let Some(time) = DateTime::from_timestamp(timestamp, 0) else {
-                error!("Invalid block time for slot {slot}");
+            let Some(time) = time else {
                 continue;
             };
             let Some((_, samples)) = pending.remove(&slot) else {
@@ -232,6 +232,7 @@ mod tests {
 
         let mocks = [
             (GetBlockTime, Default::default()),
+            (GetBlockTime, i64::MAX.into()),
             (GetBlockTime, 1_000_i64.into()),
             (GetBlockTime, 1_001_i64.into()),
         ]
@@ -239,10 +240,15 @@ mod tests {
         .collect();
         let cache = BlockTimeCache::with_rpc(RpcClient::new_mock_with_mocks_map("succeeds", mocks));
         assert_eq!(cache.get_block_time(42).await, None);
+        assert_eq!(cache.get_block_time(42).await, None);
         let another = cache.clone();
         let times = tokio::join!(cache.get_block_time(42), another.get_block_time(42));
-        assert_eq!(times, (Some(1_000), Some(1_000)));
-        assert_eq!(cache.get_block_time(43).await, Some(1_001));
+        let first = DateTime::from_timestamp(1_000, 0);
+        assert_eq!(times, (first, first));
+        assert_eq!(
+            cache.get_block_time(43).await,
+            DateTime::from_timestamp(1_001, 0)
+        );
     }
 
     #[tokio::test]
@@ -292,7 +298,7 @@ mod tests {
                         peak.set(peak.get().max(active.get()));
                         tokio::task::yield_now().await;
                         active.set(active.get() - 1);
-                        (round > 0).then_some(1_000)
+                        (round > 0).then(|| DateTime::from_timestamp(1_000, 0).unwrap())
                     }
                 })
                 .await;
@@ -320,12 +326,12 @@ mod tests {
         }));
         pending.insert(42, records);
         let mut monitor = Monitor::default();
-        monitor
-            .poll(&pending, received(), |_| async { Some(i64::MAX) })
-            .await;
+        monitor.poll(&pending, received(), |_| async { None }).await;
         assert_eq!(pending.get(&42).unwrap().len(), HISTORY + 1);
         monitor
-            .poll(&pending, received(), |_| async { Some(1_000) })
+            .poll(&pending, received(), |_| async {
+                DateTime::from_timestamp(1_000, 0)
+            })
             .await;
         assert!(pending.is_empty());
         assert_eq!(monitor.latencies.len(), HISTORY);
