@@ -3,14 +3,17 @@ export interface UpdateQueue<T> {
   enqueue: (item: T) => boolean
   /**
    * Adds an item that must not be dropped (a `Disconnected` event), using a small reserve
-   * above `maxQueueSize`. Returns false only when the reserve is full as well.
+   * above `maxQueueSize`. Returns false when the reserve is full or the queue is closed.
    */
   enqueueReserved: (item: T) => boolean
   next: () => Promise<T | undefined>
   /** Takes the oldest item without waiting; undefined when the queue is empty. */
   shift: () => T | undefined
-  /** Resolves when an item is queued (at once if one already is). */
+  /** Resolves when data is available or the queue closes. */
   wait: () => Promise<void>
+  /** Discards waiting events, releases their references, and wakes readers. */
+  close: () => void
+  readonly closed: boolean
   size: () => number
 }
 
@@ -22,10 +25,11 @@ export const createUpdateQueue = <T>(maxQueueSize: number): UpdateQueue<T> => {
   let queueHead = 0
   let queueTail = 0
   let queueCount = 0
+  let closed = false
   const queueWaiters: Array<() => void> = []
 
   const push = (item: T, limit: number): boolean => {
-    if (queueCount >= limit) {
+    if (closed || queueCount >= limit) {
       return false
     }
     queue[queueTail] = item
@@ -53,7 +57,7 @@ export const createUpdateQueue = <T>(maxQueueSize: number): UpdateQueue<T> => {
   }
 
   const wait = (): Promise<void> =>
-    queueCount > 0
+    closed || queueCount > 0
       ? Promise.resolve()
       : new Promise<void>((resolve) => queueWaiters.push(resolve))
 
@@ -64,5 +68,23 @@ export const createUpdateQueue = <T>(maxQueueSize: number): UpdateQueue<T> => {
 
   const size = () => queueCount
 
-  return { enqueue, enqueueReserved, next, shift, wait, size }
+  const close = () => {
+    closed = true
+    queue.length = 0
+    queueCount = 0
+    for (const waiter of queueWaiters.splice(0)) waiter()
+  }
+
+  return {
+    enqueue,
+    enqueueReserved,
+    next,
+    shift,
+    wait,
+    size,
+    close,
+    get closed() {
+      return closed
+    },
+  }
 }
