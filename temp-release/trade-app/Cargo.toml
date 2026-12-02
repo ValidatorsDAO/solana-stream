@@ -58,9 +58,8 @@ redis = { version = "0.27", features = ["tokio-comp", "aio"] }
 reqwest = { version = "0.12", features = ["json"] }
 scalar_api_reference = { version = "0.2", features = ["axum"] }
 utoipa = { version = "5", features = ["axum_extras"] }
-# Pin transitive deps to versions compatible with rust-toolchain 1.86 in this repo.
-time = "=0.3.44"
-serde_with = "=3.16.1"
-darling = "=0.21.3"
+# Keep the standalone resolution above the patched time and serde_with releases.
+time = "0.3.47"
+serde_with = "3.21.0"
 
 [workspace]
