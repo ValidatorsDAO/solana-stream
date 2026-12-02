@@ -4,8 +4,7 @@ use napi::{
     Error, Result,
 };
 use napi_derive::napi;
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 use solana_stream_sdk::{
     CommitmentLevel as SDKCommitmentLevel, ShredstreamClient, SubscribeEntriesRequest,
     SubscribeRequestFilterAccounts, SubscribeRequestFilterSlots,
@@ -176,6 +175,14 @@ impl ShredsClient {
     }
 }
 
+// Keep the published JSON callback, including its field order. Serialize the
+// borrowed wire bytes directly instead of constructing a Value for every byte.
+#[derive(Serialize)]
+struct EntriesUpdate<'a> {
+    entries: &'a [u8],
+    slot: u64,
+}
+
 async fn run_stream(
     endpoint: String,
     request: SubscribeEntriesRequest,
@@ -193,15 +200,15 @@ async fn run_stream(
     while let Some(slot_entry) = stream.next().await {
         match slot_entry {
             Ok(data) => {
-                let json_data = json!({
-                    "slot": data.slot,
-                    "entries": data.entries,
-                });
+                let json_data = serde_json::to_string(&EntriesUpdate {
+                    entries: &data.entries,
+                    slot: data.slot,
+                })
+                .map_err(|error| {
+                    Error::from_reason(format!("Entry serialization failed: {error}"))
+                })?;
 
-                on_receive_callback.call(
-                    Ok(json_data.to_string()),
-                    ThreadsafeFunctionCallMode::NonBlocking,
-                );
+                on_receive_callback.call(Ok(json_data), ThreadsafeFunctionCallMode::NonBlocking);
             }
             Err(e) => {
                 eprintln!("Stream error: {}", e);
