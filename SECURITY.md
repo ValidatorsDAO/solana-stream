@@ -28,6 +28,23 @@ operators; describe the SDK side of the interaction.
 
 Security fixes go to the latest published version of each package.
 
+## Supported Rust build for curve operations
+
+Use stable Rust for the Agave dependency graph. On x86-64, nightly builds of
+the locked `curve25519-dalek` 4.1.3 may select an affected AVX-512 backend.
+Its 3.2.0 dependency in validator test tooling requires an additional nightly
+SIMD feature to select that backend. Stable builds of those two releases use
+unaffected backends. Agave's declared dependency ranges preclude the fixed
+5.1.0 major. CI also bans 5.0.0, which can select the affected backend on
+stable. Revisit the exception when the Solana crates support 5.1 or later.
+[RustSec advisory and affected build configurations](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
+
+`chrono` is unmaintained. The default Rust SDK omits its direct dependency.
+The UDP API exposes `chrono::DateTime` through `TransactionsBySlot`. A type
+migration belongs in a breaking release. Validator test tooling and starter
+applications also use it.
+[RustSec maintenance notice](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
+
 ## What the repository checks
 
 - `scripts/run-gitleaks.sh` scans the whole history for credentials and
