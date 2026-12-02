@@ -66,7 +66,7 @@ jobs:
         working-directory: package/solana-shreds-client
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux ]]; then
-            node ../../scripts/build-native-linux.mjs "$(rustc -vV | sed -n 's/^host: //p')"
+            pnpm exec node ../../scripts/build-native-linux.mjs "$(rustc -vV | sed -n 's/^host: //p')"
           else
             pnpm exec napi build --platform --release dist
           fi
