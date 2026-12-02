@@ -217,7 +217,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                                     );
                                 }
                             }
+                            let key = ready.key;
                             handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            while let Some(ready) =
+                                state.next_ready_segment(key.slot, key.version).await
+                            {
+                                handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            }
                         }
                         ShredInsertOutcome::Deferred {
                             key,

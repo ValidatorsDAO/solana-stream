@@ -41,7 +41,7 @@ GENERIC_WATCH_PROGRAM_IDS=YourProgramIdHere cargo run -p shreds-udp-rs --bin gen
 ## Config (JSONC/TOML keys)
 - `bind_addr`: listener address
 - `log_*`: logging toggles (only `log_watch_hits` is true by default)
-- `require_code_match` / `strict_*`: FEC strictness
+- `require_code_match` verifies the whole committed FEC set before delivery. The default streams complete data immediately and reconstructs gaps when parity is available. See [Agave shred gates and recovery](../../docs/udp-shreds.md#agave-v45-erasure-recovery-and-activation) for cluster cutovers.
 - `slot_window_*` / `*_ttl_ms`: slot window and eviction TTLs
 - `watch_program_ids` / `watch_authorities`: targets to watch (pump.fun defaults)
 - `token_program_ids`: empty = Token + Token-2022

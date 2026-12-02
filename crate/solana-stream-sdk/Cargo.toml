@@ -20,6 +20,7 @@ default = []
 # block times (the SDK fetches no leader schedule); it uses reqwest with rustls.
 udp = [
     "dep:bytes",
+    "dep:reed-solomon-erasure",
     "dep:solana-hash",
     "dep:solana-rpc-client",
     "dep:solana-sha256-hasher",
@@ -44,6 +45,7 @@ yellowstone-grpc-client = { workspace = true }
 yellowstone-grpc-proto = { workspace = true }
 dashmap = { workspace = true }
 bytes = { workspace = true, optional = true }
+reed-solomon-erasure = { version = "6.0.0", optional = true }
 solana-entry = { workspace = true }
 solana-hash = { workspace = true, optional = true }
 solana-message = { workspace = true }

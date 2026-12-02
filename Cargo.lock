@@ -7321,6 +7321,7 @@ dependencies = [
  "prost",
  "prost-types",
  "protobuf-src",
+ "reed-solomon-erasure",
  "serde",
  "serde_jsonc",
  "solana-entry",

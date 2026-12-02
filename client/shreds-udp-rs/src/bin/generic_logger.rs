@@ -171,7 +171,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 if let Some(decoded) = decode_udp_datagram(&datagram, &state, &cfg).await {
                     match insert_shred(decoded, &datagram, &state, &cfg, &policy).await {
                         ShredInsertOutcome::Ready(ready) => {
+                            let key = ready.key;
                             handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            while let Some(ready) = state.next_ready_segment(key.slot,key.version).await {
+                                handle_ready_batch(ready, &state, &cfg, &watch_cfg).await;
+                            }
                         }
                         ShredInsertOutcome::Deferred { key, reason, .. } => {
                             if cfg.log_deferred {

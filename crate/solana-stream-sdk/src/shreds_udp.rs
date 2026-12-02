@@ -23,7 +23,7 @@ use solana_pubkey::Pubkey;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
 use solana_transaction::versioned::VersionedTransaction;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     env, fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -169,24 +169,113 @@ pub struct ShredsUdpConfig {
 
 #[derive(Clone)]
 pub struct ShredsUdpState {
+    validation: ShredValidation,
     transactions_by_slot: Option<TransactionsBySlot>,
-    shred_buffer: Arc<Mutex<HashMap<FecKey, ShredBatch>>>,
-    slot_data_buffer: Arc<Mutex<HashMap<SlotKey, SlotDataBatch>>>,
-    completed: Arc<Mutex<HashMap<FecKey, Instant>>>,
-    suppressed: Arc<Mutex<HashMap<FecKey, Instant>>>,
+    shred_buffer: Arc<Mutex<ShredBuffers<FecKey, ShredBatch>>>,
+    slot_data_buffer: Arc<Mutex<ShredBuffers<SlotKey, SlotDataBatch>>>,
+    recent: Arc<Mutex<RecentFecs>>,
     block_time_cache: Option<BlockTimeCache>,
     completed_ttl: Duration,
     suppressed_ttl: Duration,
-    warnings: Arc<Mutex<HashMap<FecKey, Instant>>>,
-    /// When the TTL maps (`completed`, `suppressed`) are next pruned; see [`TTL_PRUNE_INTERVAL`].
-    next_ttl_prune: Arc<std::sync::Mutex<Instant>>,
+    warnings: Arc<Mutex<TimedFecs>>,
     metrics: Arc<ShredMetrics>,
 }
 
-/// How often the TTL maps drop expired entries. A lookup checks the entry's own age, so
-/// this only bounds memory: pruning them on every datagram read the clock once per entry
-/// (thousands per datagram with the default 30 s `completed_ttl`).
-const TTL_PRUNE_INTERVAL: Duration = Duration::from_millis(250);
+// Keep two payload references while a segment is in flight (one per FEC
+// and one per slot). Both tables also cap keys for mostly-empty inputs.
+const MAX_RESIDENT_SHREDS: usize = 65_536;
+const MAX_IN_FLIGHT_FEC: usize = 2048;
+const MAX_IN_FLIGHT_SLOT_VERSIONS: usize = 256;
+const MAX_RECENT_FEC: usize = 131_072;
+
+struct ShredBuffers<K, V> {
+    entries: BTreeMap<K, V>,
+    resident: usize,
+}
+
+impl<K: Ord, V> Default for ShredBuffers<K, V> {
+    fn default() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            resident: 0,
+        }
+    }
+}
+
+trait BufferedShreds {
+    fn buffered(&self) -> usize;
+}
+
+impl BufferedShreds for ShredBatch {
+    fn buffered(&self) -> usize {
+        self.data_shreds.len() + self.code_shreds.len()
+    }
+}
+
+impl BufferedShreds for SlotDataBatch {
+    fn buffered(&self) -> usize {
+        self.data_shreds.len()
+    }
+}
+
+impl<K: Ord + Copy, V: BufferedShreds + Default> ShredBuffers<K, V> {
+    fn update<R>(
+        &mut self,
+        key: K,
+        max_keys: usize,
+        expired: impl Fn(&K) -> bool,
+        f: impl FnOnce(&mut V) -> R,
+    ) -> R {
+        while let Some((oldest, _)) = self.entries.first_key_value() {
+            if !expired(oldest)
+                && self.resident < MAX_RESIDENT_SHREDS
+                && (self.entries.len() < max_keys || self.entries.contains_key(&key))
+            {
+                break;
+            }
+            let (_, batch) = self.entries.pop_first().expect("non-empty");
+            self.resident -= batch.buffered();
+        }
+        let batch = self.entries.entry(key).or_default();
+        self.resident -= batch.buffered();
+        let result = f(batch);
+        self.resident += batch.buffered();
+        result
+    }
+}
+
+#[derive(Default)]
+struct RecentFecs {
+    completed: TimedFecs,
+    suppressed: TimedFecs,
+}
+
+#[derive(Default)]
+struct TimedFecs {
+    entries: HashMap<FecKey, Instant>,
+    order: VecDeque<(FecKey, Instant)>,
+}
+
+impl TimedFecs {
+    fn contains(&self, key: &FecKey, now: Instant, ttl: Duration) -> bool {
+        self.entries
+            .get(key)
+            .is_some_and(|at| now.saturating_duration_since(*at) < ttl)
+    }
+    fn mark(&mut self, key: FecKey, now: Instant, ttl: Duration) {
+        while let Some(&(old, at)) = self.order.front() {
+            if self.order.len() < MAX_RECENT_FEC && now.saturating_duration_since(at) < ttl {
+                break;
+            }
+            self.order.pop_front();
+            if self.entries.get(&old) == Some(&at) {
+                self.entries.remove(&old);
+            }
+        }
+        self.entries.insert(key, now);
+        self.order.push_back((key, now));
+    }
+}
 
 #[derive(Default)]
 pub struct ShredMetrics {
@@ -196,7 +285,6 @@ pub struct ShredMetrics {
     payload_len_legacy: AtomicU64,
     payload_len_with_nonce: AtomicU64,
     payload_len_other: AtomicU64,
-    sanitize_fail_data: AtomicU64,
     sanitize_fail_code: AtomicU64,
     slot_window_future: AtomicU64,
     slot_window_past: AtomicU64,
@@ -247,9 +335,6 @@ impl ShredMetrics {
     }
     fn inc_payload_len_other(&self) -> u64 {
         self.payload_len_other.fetch_add(1, Ordering::Relaxed)
-    }
-    fn inc_sanitize_fail_data(&self) {
-        self.sanitize_fail_data.fetch_add(1, Ordering::Relaxed);
     }
     fn inc_sanitize_fail_code(&self) {
         self.sanitize_fail_code.fetch_add(1, Ordering::Relaxed);
@@ -531,36 +616,54 @@ impl ShredsUdpConfig {
     }
 }
 
+/// First *effective shred slots* on the selected cluster. Agave delays shred
+/// features until the first slot of the epoch following on-chain activation.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ShredValidation {
+    pub fixed_fec_from: Option<u64>,
+    pub proof_size_from: Option<u64>,
+    pub strict_fec_from: Option<u64>,
+}
+
+impl ShredValidation {
+    fn accepts(self, shred: &Shred) -> bool {
+        let effective = |first: Option<u64>| first.is_some_and(|s| shred.slot() >= s);
+        if effective(self.strict_fec_from) {
+            return shred.check_simd0504().is_ok();
+        }
+        (!effective(self.proof_size_from)
+            || shred.proof_size() == shred::PROOF_ENTRIES_FOR_32_32_BATCH)
+            && (!effective(self.fixed_fec_from) || shred.check_fixed_fec().is_ok())
+    }
+}
+
 impl ShredsUdpState {
     pub fn new(cfg: &ShredsUdpConfig) -> Self {
+        Self::new_with_validation(
+            cfg,
+            ShredValidation {
+                fixed_fec_from: env_parse_u64("SHREDS_UDP_FIXED_FEC_FROM"),
+                proof_size_from: env_parse_u64("SHREDS_UDP_PROOF_SIZE_FROM"),
+                strict_fec_from: env_parse_u64("SHREDS_UDP_STRICT_FEC_FROM"),
+            },
+        )
+    }
+
+    /// Set explicit gate cutovers, including for historical replay.
+    pub fn new_with_validation(cfg: &ShredsUdpConfig, validation: ShredValidation) -> Self {
         Self {
+            validation,
             transactions_by_slot: cfg.enable_latency_monitor.then(|| Arc::new(DashMap::new())),
-            shred_buffer: Arc::new(Mutex::new(HashMap::new())),
-            slot_data_buffer: Arc::new(Mutex::new(HashMap::new())),
-            completed: Arc::new(Mutex::new(HashMap::new())),
-            suppressed: Arc::new(Mutex::new(HashMap::new())),
+            shred_buffer: Default::default(),
+            slot_data_buffer: Default::default(),
+            recent: Default::default(),
             block_time_cache: cfg
                 .enable_latency_monitor
                 .then(|| BlockTimeCache::new(&cfg.rpc_endpoint)),
             completed_ttl: cfg.completed_ttl,
             suppressed_ttl: cfg.evict_cooldown,
-            warnings: Arc::new(Mutex::new(HashMap::new())),
-            next_ttl_prune: Arc::new(std::sync::Mutex::new(Instant::now())),
+            warnings: Default::default(),
             metrics: Arc::new(ShredMetrics::default()),
-        }
-    }
-
-    /// True at most once per [`TTL_PRUNE_INTERVAL`].
-    fn ttl_prune_due(&self, now: Instant) -> bool {
-        let mut next = self
-            .next_ttl_prune
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if now >= *next {
-            *next = now + TTL_PRUNE_INTERVAL;
-            true
-        } else {
-            false
         }
     }
 
@@ -584,16 +687,42 @@ impl ShredsUdpState {
         self.metrics.clone()
     }
 
+    /// Drain another completed component after a reordered boundary or recovery
+    /// makes multiple components ready. Call until `None` before receiving again.
+    pub async fn next_ready_segment(&self, slot: u64, version: u16) -> Option<ShredReadyBatch> {
+        let shreds = {
+            let mut slots = self.slot_data_buffer.lock().await;
+            let batch = slots.entries.get_mut(&SlotKey { slot, version })?;
+            let before = batch.buffered();
+            let shreds = batch.ready_segment()?;
+            let removed = before - batch.buffered();
+            slots.resident -= removed;
+            shreds
+        };
+        Some(ready_batch(self, shreds).await)
+    }
+
     pub async fn remove_batch(&self, key: &FecKey) {
-        self.shred_buffer.lock().await.remove(key);
+        let mut buf = self.shred_buffer.lock().await;
+        if let Some(batch) = buf.entries.remove(key) {
+            buf.resident -= batch.buffered();
+        }
     }
 
     pub async fn mark_completed(&self, key: FecKey) {
-        self.completed.lock().await.insert(key, Instant::now());
+        self.recent
+            .lock()
+            .await
+            .completed
+            .mark(key, Instant::now(), self.completed_ttl);
     }
 
     pub async fn mark_suppressed(&self, key: FecKey) {
-        self.suppressed.lock().await.insert(key, Instant::now());
+        self.recent
+            .lock()
+            .await
+            .suppressed
+            .mark(key, Instant::now(), self.suppressed_ttl);
     }
 }
 
@@ -651,7 +780,18 @@ pub async fn run_shreds_udp(
 }
 
 #[derive(Clone)]
+struct ObservedFec {
+    root: solana_hash::Hash,
+    chain: solana_hash::Hash,
+    resigned: bool,
+    data: shred::FecData,
+}
+
+#[derive(Clone, Default)]
 struct ShredBatch {
+    observed: Option<ObservedFec>,
+    recovery_attempted: bool,
+    full_data_retry: bool,
     data_shreds: HashMap<u32, Shred>,
     code_shreds: HashMap<u32, Shred>,
     required_data: Option<usize>,
@@ -665,7 +805,7 @@ struct ShredBatch {
     dup_code: usize,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct SlotDataBatch {
     data_shreds: BTreeMap<u32, Shred>,
     data_complete_indices: BTreeSet<u32>,
@@ -698,14 +838,14 @@ struct CodingHeaderInfo {
     first_coding_index: u32,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct FecKey {
     pub slot: u64,
     pub version: u16,
     pub fec_set: u32,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 struct SlotKey {
     slot: u64,
     version: u16,
@@ -1212,7 +1352,11 @@ pub async fn handle_pumpfun_watcher(
                         );
                     }
                 }
+                let key = ready.key;
                 process_ready_batch(ready, state, cfg, watch_cfg.clone()).await;
+                while let Some(ready) = state.next_ready_segment(key.slot, key.version).await {
+                    process_ready_batch(ready, state, cfg, watch_cfg.clone()).await;
+                }
             }
             ShredInsertOutcome::Deferred {
                 key,
@@ -1272,151 +1416,156 @@ pub async fn insert_shred(
         version,
         fec_set,
     };
-    let metrics = state.metrics();
+    let metrics = &state.metrics;
 
-    let now = Instant::now();
-    let live = |at: &Instant, ttl: Duration| now.saturating_duration_since(*at) < ttl;
-    let prune = state.ttl_prune_due(now);
     {
-        let mut done = state.completed.lock().await;
-        let ttl = state.completed_ttl();
-        if prune {
-            done.retain(|_, at| live(at, ttl));
-        }
-        if done.get(&key).is_some_and(|at| live(at, ttl)) {
-            return ShredInsertOutcome::Skipped;
-        }
-    }
-    {
-        let mut sup = state.suppressed.lock().await;
-        let ttl = state.suppressed_ttl();
-        if prune {
-            sup.retain(|_, at| live(at, ttl));
-        }
-        if sup.get(&key).is_some_and(|at| live(at, ttl)) {
+        let recent = state.recent.lock().await;
+        let now = Instant::now();
+        if recent.completed.contains(&key, now, state.completed_ttl)
+            || recent.suppressed.contains(&key, now, state.suppressed_ttl)
+        {
             return ShredInsertOutcome::Skipped;
         }
     }
 
-    match &decoded.shred {
-        Shred::ShredData(_) => {
-            process_data_shred(decoded, datagram, state, cfg, policy, key, metrics).await
-        }
-        Shred::ShredCode(_) => {
-            process_code_shred(decoded, datagram, state, cfg, policy, key, metrics).await
-        }
-    }
-}
-
-async fn process_data_shred(
-    decoded: DecodedShred,
-    datagram: &UdpDatagram,
-    state: &ShredsUdpState,
-    cfg: &ShredsUdpConfig,
-    _policy: &DeshredPolicy,
-    key: FecKey,
-    metrics: Arc<ShredMetrics>,
-) -> ShredInsertOutcome {
-    if let Some(txs) = state.transactions_by_slot() {
-        prepare_log_message(key.slot, &txs);
-    }
-    let last = decoded.shred.last_in_slot();
-    let complete = decoded.shred.data_complete();
+    let shred = decoded.shred;
+    let data = shred.is_data();
+    let source = if data {
+        ShredSource::Data
+    } else {
+        ShredSource::Coding
+    };
     if cfg.log_shreds {
         info!(
-            "shred DATA slot={} idx={} ver={} fec_set={} last={} complete={} from={} bytes={} canonical={}",
-            key.slot,
-            decoded.shred.index(),
-            key.version,
-            key.fec_set,
-            last,
-            complete,
+            "shred {:?} slot={} idx={} ver={} fec_set={} from={} bytes={} canonical={}",
+            source,
+            slot,
+            shred.index(),
+            version,
+            fec_set,
             datagram.from,
             decoded.received_len,
-            decoded.canonical_payload_len(),
+            decoded.canonical_len
         );
     }
-    {
-        let mut buf = state.shred_buffer.lock().await;
-        buf.retain(|fec_key, _| fec_key.slot.saturating_add(128) >= key.slot);
-        let entry = buf.entry(key).or_insert_with(ShredBatch::new);
-
-        if last || complete {
-            let required = (decoded.shred.index().saturating_sub(key.fec_set) as usize) + 1;
-            entry.update_required_data_from_data(required);
+    if data {
+        if let Some(txs) = state.transactions_by_slot() {
+            prepare_log_message(slot, &txs);
         }
-
-        entry.insert_data_shred(decoded.shred.clone(), metrics.as_ref());
     }
 
-    let segment = {
-        let mut slots = state.slot_data_buffer.lock().await;
-        slots.retain(|slot_key, _| slot_key.slot.saturating_add(128) >= key.slot);
-        let slot_key = SlotKey {
-            slot: key.slot,
-            version: key.version,
-        };
-        let entry = slots.entry(slot_key).or_insert_with(SlotDataBatch::new);
-        entry.insert_data_shred(decoded.shred.clone(), metrics.as_ref())
+    let strict = state
+        .validation
+        .strict_fec_from
+        .is_some_and(|first| slot >= first);
+    let recovery = {
+        let mut buf = state.shred_buffer.lock().await;
+        buf.update(
+            key,
+            MAX_IN_FLIGHT_FEC,
+            |k| k.slot.saturating_add(128) < slot,
+            |batch| {
+                if (strict || policy.require_code_match) && shred.check_simd0504().is_err() {
+                    metrics.inc_fec_mismatch();
+                    return None;
+                }
+                if (strict || policy.require_code_match) && !batch.accept_observation(&shred) {
+                    metrics.inc_fec_mismatch();
+                    return None;
+                }
+                let inserted = if data {
+                    batch.insert_data_shred(shred.clone(), metrics)
+                } else {
+                    batch.insert_code_shred(shred.clone(), metrics)
+                };
+                if !inserted {
+                    return None;
+                }
+
+                let count = batch.data_shreds.len() + batch.code_shreds.len();
+                Some(
+                    count >= shred::DATA_SHREDS_PER_FEC_BLOCK
+                        && (policy.require_code_match || !batch.code_shreds.is_empty())
+                        && (!batch.recovery_attempted
+                            || (policy.require_code_match
+                                && !batch.full_data_retry
+                                && batch.data_shreds.len() == shred::DATA_SHREDS_PER_FEC_BLOCK)),
+                )
+            },
+        )
+    };
+    let Some(recovery) = recovery else {
+        return ShredInsertOutcome::Skipped;
     };
 
-    match segment {
-        Some(shreds) => {
-            let status = {
-                let buf = state.shred_buffer.lock().await;
-                buf.get(&key).map(|b| b.status(key.fec_set))
-            };
-            ShredInsertOutcome::Ready(ShredReadyBatch {
-                key,
-                shreds,
-                status,
-                source: ShredSource::Data,
-            })
+    // An arrived data packet can complete a segment even when this FEC also
+    // reaches the erasure threshold. Deliver it before allocating RS buffers.
+    if data && !policy.require_code_match {
+        if let Some(segment) = insert_slot_data(state, key, std::iter::once(shred)).await {
+            return ShredInsertOutcome::Ready(ready_batch(state, segment).await);
         }
-        None => ShredInsertOutcome::Buffered {
-            key,
-            source: ShredSource::Data,
-        },
     }
+    if recovery {
+        let inputs = {
+            let mut batches = state.shred_buffer.lock().await;
+            batches
+                .entries
+                .get_mut(&key)
+                .and_then(|batch| batch.take_recovery_inputs(policy.require_code_match))
+        };
+        if let Some(inputs) = inputs {
+            match shred::recover_fec_set(&inputs) {
+                Ok(rebuilt) => {
+                    if let Some(segment) = insert_slot_data(state, key, rebuilt).await {
+                        return ShredInsertOutcome::Ready(ready_batch(state, segment).await);
+                    }
+                }
+                Err(_) => metrics.inc_fec_mismatch(),
+            }
+        }
+    }
+    ShredInsertOutcome::Buffered { key, source }
 }
 
-async fn process_code_shred(
-    decoded: DecodedShred,
-    datagram: &UdpDatagram,
+async fn insert_slot_data(
     state: &ShredsUdpState,
-    cfg: &ShredsUdpConfig,
-    _policy: &DeshredPolicy,
     key: FecKey,
-    metrics: Arc<ShredMetrics>,
-) -> ShredInsertOutcome {
-    {
-        let mut buf = state.shred_buffer.lock().await;
-        buf.retain(|fec_key, _| fec_key.slot.saturating_add(128) >= key.slot);
-        let entry = buf.entry(key).or_insert_with(ShredBatch::new);
+    shreds: impl IntoIterator<Item = Shred>,
+) -> Option<Vec<Shred>> {
+    let mut slots = state.slot_data_buffer.lock().await;
+    let slot_key = SlotKey {
+        slot: key.slot,
+        version: key.version,
+    };
+    slots.update(
+        slot_key,
+        MAX_IN_FLIGHT_SLOT_VERSIONS,
+        |k| k.slot.saturating_add(128) < key.slot,
+        |batch| {
+            for shred in shreds {
+                batch.store_data_shred(shred, &state.metrics);
+            }
+            batch.ready_segment()
+        },
+    )
+}
 
-        if let Some(header) = decode_coding_header(&decoded.shred) {
-            entry.update_required_data_from_code(header.num_data_shreds as usize);
-        }
-
-        entry.insert_code_shred(decoded.shred.clone(), metrics.as_ref());
-    }
-
-    if cfg.log_shreds {
-        info!(
-            "shred CODE slot={} idx={} ver={} fec_set={} from={} bytes={} canonical={}",
-            key.slot,
-            decoded.shred.index(),
-            key.version,
-            key.fec_set,
-            datagram.from,
-            decoded.received_len,
-            decoded.canonical_payload_len(),
-        );
-    }
-
-    ShredInsertOutcome::Buffered {
+async fn ready_batch(state: &ShredsUdpState, shreds: Vec<Shred>) -> ShredReadyBatch {
+    // When multiple segments become ready, the triggering datagram can belong
+    // to an earlier FEC set than the component's end.
+    let last = shreds.last().expect("ready segment is non-empty");
+    let key = FecKey {
+        slot: last.slot(),
+        version: last.version(),
+        fec_set: last.fec_set_index(),
+    };
+    let buf = state.shred_buffer.lock().await;
+    let status = buf.entries.get(&key).map(|batch| batch.status(key.fec_set));
+    ShredReadyBatch {
         key,
-        source: ShredSource::Coding,
+        shreds,
+        status,
+        source: ShredSource::Data,
     }
 }
 
@@ -1705,18 +1854,10 @@ async fn prefilter_shred(
         }
     }
 
-    if let Err(err) = decoded.shred.sanitize() {
-        match decoded.shred {
-            Shred::ShredData(_) => metrics.inc_sanitize_fail_data(),
-            Shred::ShredCode(_) => metrics.inc_sanitize_fail_code(),
-        }
-        warn_once(
-            state,
-            key,
-            &format!("sanitize failed: {err:?}"),
-            cfg.warn_once_per_fec,
-        )
-        .await;
+    // The constructor already sanitized the immutable shred. Agave's packet
+    // filter adds fixed-FEC constraints above that decoder layer.
+    if !state.validation.accepts(&decoded.shred) {
+        metrics.inc_fec_mismatch();
         return None;
     }
 
@@ -1804,8 +1945,9 @@ async fn warn_once(state: &ShredsUdpState, key: FecKey, msg: &str, warn_once: bo
     let mut warnings = state.warnings.lock().await;
     let now = Instant::now();
     let ttl = state.completed_ttl();
-    warnings.retain(|_, ts| now.saturating_duration_since(*ts) < ttl);
-    if warnings.insert(key, now).is_none() {
+    let already_seen = warnings.contains(&key, now, ttl);
+    warnings.mark(key, now, ttl);
+    if !already_seen {
         warn!(
             "slot={} ver={} fec_set={} {}",
             key.slot, key.version, key.fec_set, msg
@@ -2163,22 +2305,6 @@ pub fn log_watch_events(
 }
 
 impl ShredBatch {
-    fn new() -> Self {
-        Self {
-            data_shreds: HashMap::new(),
-            code_shreds: HashMap::new(),
-            required_data: None,
-            required_data_from_data: None,
-            required_data_from_code: None,
-            data_complete_seen: false,
-            expected_first_coding_index: None,
-            expected_num_data: None,
-            expected_num_coding: None,
-            dup_data: 0,
-            dup_code: 0,
-        }
-    }
-
     fn update_required_data(&mut self, required: usize) {
         self.required_data = Some(self.required_data.map_or(required, |cur| cur.max(required)));
     }
@@ -2199,75 +2325,100 @@ impl ShredBatch {
         self.update_required_data(required);
     }
 
-    fn insert_data_shred(&mut self, shred: Shred, metrics: &ShredMetrics) {
-        if shred.data_complete() {
-            self.data_complete_seen = true;
+    fn take_recovery_inputs(&mut self, checked: bool) -> Option<Vec<Shred>> {
+        let full = self.data_shreds.len() == shred::DATA_SHREDS_PER_FEC_BLOCK;
+        if self.recovery_attempted && !(checked && full && !self.full_data_retry) {
+            return None;
         }
-        if let Some(existing) = self.data_shreds.get(&shred.index()) {
-            if existing.payload() != shred.payload() {
-                metrics.inc_duplicate_conflict();
-                return;
-            }
-            self.dup_data += 1;
-            return;
-        }
-        if shred.index() as usize >= MAX_DATA_SHREDS_PER_SLOT {
-            metrics.inc_index_oob();
-            return;
-        }
-        self.data_shreds.insert(shred.index(), shred);
+        self.recovery_attempted = true;
+        self.full_data_retry |= full;
+        Some(
+            self.data_shreds
+                .values()
+                .chain(self.code_shreds.values())
+                .cloned()
+                .collect(),
+        )
     }
 
-    fn insert_code_shred(&mut self, shred: Shred, metrics: &ShredMetrics) {
-        if let Some(header) = decode_coding_header(&shred) {
-            if header.first_coding_index != shred.fec_set_index() {
-                metrics.inc_fec_mismatch();
-                return;
-            }
-            match self.expected_first_coding_index {
-                Some(first) if first != header.first_coding_index => {
-                    metrics.inc_fec_mismatch();
-                    return;
-                }
-                None => self.expected_first_coding_index = Some(header.first_coding_index),
-                _ => {}
-            }
-            match self.expected_num_data {
-                Some(num) if num != header.num_data_shreds => {
-                    metrics.inc_fec_mismatch();
-                    return;
-                }
-                None => self.expected_num_data = Some(header.num_data_shreds),
-                _ => {}
-            }
-            match self.expected_num_coding {
-                Some(num) if num != header.num_coding_shreds => {
-                    metrics.inc_fec_mismatch();
-                    return;
-                }
-                None => self.expected_num_coding = Some(header.num_coding_shreds),
-                _ => {}
-            }
-            let fec_size = u32::from(header.num_data_shreds)
-                .saturating_add(u32::from(header.num_coding_shreds));
-            if shred.index() >= header.first_coding_index.saturating_add(fec_size) {
-                metrics.inc_index_oob();
-                return;
+    /// Once the stricter gate is effective, partition observations by the
+    /// first accepted root for this FEC key. Check partial/padding constraints
+    /// independent of arrival order. Only delivered observations are vouched for.
+    fn accept_observation(&mut self, shred: &Shred) -> bool {
+        let (Ok(root), Ok(chain)) = (shred.merkle_root(), shred.chained_merkle_root()) else {
+            return false;
+        };
+        let resigned = shred.variant().resigned();
+        if self.observed.as_ref().is_some_and(|prev| {
+            prev.root != root || prev.chain != chain || prev.resigned != resigned
+        }) {
+            return false;
+        }
+        let mut layout = self
+            .observed
+            .as_ref()
+            .map(|prev| prev.data)
+            .unwrap_or_default();
+        if let Shred::ShredData(data) = shred {
+            if layout.observe(data).is_err() {
+                return false;
             }
         }
-        if shred.index() as usize >= MAX_CODE_SHREDS_PER_SLOT {
-            metrics.inc_index_oob();
-            return;
-        }
-        if let Some(existing) = self.code_shreds.get(&shred.index()) {
+        self.observed = Some(ObservedFec {
+            root,
+            chain,
+            resigned,
+            data: layout,
+        });
+        true
+    }
+
+    fn insert_data_shred(&mut self, shred: Shred, metrics: &ShredMetrics) -> bool {
+        let index = shred.index();
+        if let Some(existing) = self.data_shreds.get(&index) {
             if existing.payload() != shred.payload() {
                 metrics.inc_duplicate_conflict();
-                return;
+            }
+            self.dup_data += 1;
+            return false;
+        }
+        if shred.data_complete() {
+            self.data_complete_seen = true;
+            self.update_required_data_from_data((index - shred.fec_set_index()) as usize + 1);
+        }
+        self.data_shreds.insert(index, shred);
+        true
+    }
+
+    fn insert_code_shred(&mut self, shred: Shred, metrics: &ShredMetrics) -> bool {
+        let Some(header) = decode_coding_header(&shred) else {
+            return false;
+        };
+        if header.first_coding_index != shred.fec_set_index()
+            || self
+                .expected_num_data
+                .is_some_and(|n| n != header.num_data_shreds)
+            || self
+                .expected_num_coding
+                .is_some_and(|n| n != header.num_coding_shreds)
+        {
+            metrics.inc_fec_mismatch();
+            return false;
+        }
+        let index = shred.index();
+        if let Some(existing) = self.code_shreds.get(&index) {
+            if existing.payload() != shred.payload() {
+                metrics.inc_duplicate_conflict();
             }
             self.dup_code += 1;
-            return;
+            return false;
         }
-        self.code_shreds.insert(shred.index(), shred);
+        self.expected_first_coding_index = Some(header.first_coding_index);
+        self.expected_num_data = Some(header.num_data_shreds);
+        self.expected_num_coding = Some(header.num_coding_shreds);
+        self.update_required_data_from_code(header.num_data_shreds as usize);
+        self.code_shreds.insert(index, shred);
+        true
     }
 
     fn status(&self, fec_set: u32) -> BatchStatus {
@@ -2304,16 +2455,17 @@ impl ShredBatch {
 }
 
 impl SlotDataBatch {
-    fn new() -> Self {
-        Self {
-            data_shreds: BTreeMap::new(),
-            data_complete_indices: BTreeSet::new(),
-            boundary: None,
-        }
+    #[cfg(test)]
+    fn insert_data_shred(&mut self, shred: Shred, metrics: &ShredMetrics) -> Option<Vec<Shred>> {
+        self.store_data_shred(shred, metrics);
+        self.ready_segment()
     }
 
-    fn insert_data_shred(&mut self, shred: Shred, metrics: &ShredMetrics) -> Option<Vec<Shred>> {
+    fn store_data_shred(&mut self, shred: Shred, metrics: &ShredMetrics) {
         let index = shred.index();
+        if self.boundary.is_some_and(|done| index <= done) {
+            return;
+        }
         if let Some(existing) = self.data_shreds.get(&index) {
             if existing.payload() != shred.payload() {
                 metrics.inc_duplicate_conflict();
@@ -2324,48 +2476,30 @@ impl SlotDataBatch {
             }
             self.data_shreds.insert(index, shred);
         }
-
-        self.ready_segment()
     }
 
     fn ready_segment(&mut self) -> Option<Vec<Shred>> {
         let base = self.boundary.map_or(0, |index| index.saturating_add(1));
-        let completes: Vec<u32> = self.data_complete_indices.range(base..).copied().collect();
+        let mut start = base;
 
-        let mut skipped_boundary = self.boundary;
-        for (position, complete) in completes.iter().copied().enumerate() {
-            let start = skipped_boundary.map_or(0, |index| index.saturating_add(1));
-            if self.has_contiguous_range(start, complete) {
-                let shreds: Vec<Shred> = (start..=complete)
-                    .map(|index| self.data_shreds.get(&index).cloned())
-                    .collect::<Option<Vec<_>>>()?;
+        for &complete in self.data_complete_indices.range(base..) {
+            // BTreeMap keys are unique. This range is contiguous exactly when
+            // it contains as many keys as there are possible indices.
+            let expected = (complete - start) as usize + 1;
+            if self.data_shreds.len() >= expected
+                && self.data_shreds.range(start..=complete).count() == expected
+            {
+                let mut selected = self.data_shreds.split_off(&start);
+                self.data_shreds = selected.split_off(&(complete + 1));
+                self.data_complete_indices = self.data_complete_indices.split_off(&(complete + 1));
                 self.boundary = Some(complete);
-                self.remove_through(complete);
-                return Some(shreds);
+                return Some(selected.into_values().collect());
             }
-
-            if position + 1 < completes.len() {
-                skipped_boundary = Some(complete);
-            }
+            start = complete + 1;
         }
-
-        if skipped_boundary != self.boundary {
-            if let Some(complete) = skipped_boundary {
-                self.boundary = Some(complete);
-                self.remove_through(complete);
-            }
-        }
-
+        // A later end marker alone is insufficient reason to discard a gap:
+        // reordered data or parity can still unlock both segments.
         None
-    }
-
-    fn has_contiguous_range(&self, start: u32, complete: u32) -> bool {
-        (start..=complete).all(|index| self.data_shreds.contains_key(&index))
-    }
-
-    fn remove_through(&mut self, complete: u32) {
-        self.data_shreds.retain(|index, _| *index > complete);
-        self.data_complete_indices.retain(|index| *index > complete);
     }
 }
 
@@ -2494,7 +2628,7 @@ mod tests {
         );
 
         let metrics = ShredMetrics::default();
-        let mut batch = SlotDataBatch::new();
+        let mut batch = SlotDataBatch::default();
         let mut ready = None;
         for shred in data_shreds {
             ready = batch.insert_data_shred(shred, &metrics);
@@ -2552,7 +2686,7 @@ mod tests {
             .collect();
 
         let metrics = ShredMetrics::default();
-        let mut batch = SlotDataBatch::new();
+        let mut batch = SlotDataBatch::default();
         let mut ready = None;
         for shred in first_data.into_iter().skip(1).chain(second_data.clone()) {
             ready = batch.insert_data_shred(shred, &metrics);
@@ -2791,7 +2925,7 @@ mod tests {
             assert_eq!(metrics.block_marker_count(kind), expected, "{kind:?}");
         }
         assert_eq!(metrics.entry_decode_failed.load(Ordering::Relaxed), 0);
-        assert!(state.suppressed.lock().await.is_empty());
+        assert!(state.recent.lock().await.suppressed.entries.is_empty());
     }
 
     #[test]
@@ -2866,6 +3000,53 @@ mod tests {
             !matches!(insert().await, ShredInsertOutcome::Skipped),
             "a shred must be accepted once the completed entry is older than its TTL"
         );
+    }
+
+    #[tokio::test]
+    async fn early_observation_beats_the_recovery_threshold() {
+        let cfg = ShredsUdpConfig::default();
+        let state = ShredsUdpState::new_with_validation(&cfg, ShredValidation::default());
+        let policy = DeshredPolicy {
+            require_code_match: false,
+        };
+        let shreds = Shredder::new(8, 7, 0, 42)
+            .unwrap()
+            .make_merkle_shreds_from_entries(
+                &Keypair::new(),
+                &[Entry::new(&Hash::default(), 1, vec![])],
+                false,
+                Hash::default(),
+                0,
+                0,
+                &ReedSolomonCache::default(),
+                &mut ProcessShredsStats::default(),
+            );
+        let data = shreds
+            .iter()
+            .find(|shred| shred.is_data() && shred.index() == 0)
+            .unwrap();
+        let mut packets: Vec<_> = shreds
+            .iter()
+            .filter(|shred| shred.is_code())
+            .take(31)
+            .map(|shred| shred.payload().to_vec())
+            .collect();
+        let mut early = data.payload().to_vec();
+        // Historical observation mode permits a short batch ending at index 0.
+        early[85] |= shred::FLAG_DATA_COMPLETE_SHRED;
+        packets.push(early);
+        for (i, payload) in packets.into_iter().enumerate() {
+            let raw = UdpDatagram {
+                payload,
+                received_at: Instant::now(),
+                from: "127.0.0.1:8001".parse().unwrap(),
+            };
+            let decoded = decode_udp_datagram(&raw, &state, &cfg).await.unwrap();
+            let ready = insert_shred(decoded, &raw, &state, &cfg, &policy).await;
+            assert_eq!(matches!(ready, ShredInsertOutcome::Ready(_)), i == 31);
+        }
+        let batches = state.shred_buffer.lock().await;
+        assert!(!batches.entries.values().next().unwrap().recovery_attempted);
     }
 
     /// Throughput of the UDP pipeline (decode, insert, deshred) on realistic slots: 20

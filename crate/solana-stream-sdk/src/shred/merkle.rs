@@ -23,7 +23,7 @@ pub(crate) fn leaf(node: &[u8]) -> Hash {
 }
 
 /// `join_nodes` in `merkle_tree.rs`: the parent of two siblings, each cut to 20 bytes.
-fn join_nodes(node: &[u8], other: &[u8]) -> Hash {
+pub(super) fn join_nodes(node: &[u8], other: &[u8]) -> Hash {
     let node = &node[..SIZE_OF_MERKLE_PROOF_ENTRY];
     let other = &other[..SIZE_OF_MERKLE_PROOF_ENTRY];
     hashv(&[MERKLE_HASH_PREFIX_NODE, node, other])
