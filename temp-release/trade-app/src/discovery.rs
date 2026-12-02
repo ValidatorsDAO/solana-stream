@@ -1,10 +1,10 @@
 //! Read-only startup discovery. Only the operator's adapter or the v4 compatibility
 //! path enumerates accounts. The regular read RPC supplies the balances and pool data.
 use crate::engine::deserialize_pool_lenient;
-use ultima_swap_pumpfun::accounts::POOL_DISCRIMINATOR;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::json;
+use serde_with::{serde_as, DisplayFromStr};
 use solana_account::Account;
 use solana_account_decoder::{UiAccountData, UiAccountEncoding, UiDataSliceConfig};
 use solana_commitment_config::CommitmentConfig;
@@ -24,6 +24,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     time::Duration,
 };
+use ultima_swap_pumpfun::accounts::POOL_DISCRIMINATOR;
 use ultima_swap_pumpfun::{
     ASSOCIATED_TOKEN_PROGRAM, PUMP_AMM_PROGRAM_ID, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, WSOL_MINT,
 };
@@ -35,10 +36,13 @@ const MAX_PAGES: usize = 128;
 const MAX_PAIRS: usize = 4096;
 const MAX_PAGE_BYTES: usize = 128 * 1024;
 
+#[serde_as]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Candidate {
+    #[serde_as(as = "DisplayFromStr")]
     token_account: Pubkey,
+    #[serde_as(as = "DisplayFromStr")]
     pool: Pubkey,
 }
 
@@ -51,9 +55,11 @@ pub struct Holding {
     pub vaults: [Pubkey; 2],
 }
 
+#[serde_as]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Page {
+    #[serde_as(as = "DisplayFromStr")]
     owner: Pubkey,
     genesis_hash: String,
     context_slot: u64,
@@ -197,7 +203,7 @@ async fn indexed_candidates(
         let mut response = client
             .post(url)
             .json(&json!({
-                "owner": owner, "genesisHash": genesis, "commitment": "finalized",
+                "owner": owner.to_string(), "genesisHash": genesis, "commitment": "finalized",
                 "minContextSlot": floor, "cursor": cursor,
             }))
             .send()
@@ -319,7 +325,7 @@ async fn legacy_candidates(
             let pools: Response<Vec<RpcKeyedAccount>> = rpc
                 .send(
                     RpcRequest::GetProgramAccounts,
-                    json!([PUMP_AMM_PROGRAM_ID, config]),
+                    json!([PUMP_AMM_PROGRAM_ID.to_string(), config]),
                 )
                 .await
                 .map_err(|_| {

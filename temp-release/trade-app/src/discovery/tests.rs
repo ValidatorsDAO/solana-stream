@@ -62,9 +62,9 @@ fn fixture(
 fn page(owner: Pubkey, pairs: &[Candidate], slot: u64, cursor: Value) -> Value {
     let positions: Vec<_> = pairs
         .iter()
-        .map(|p| json!({"tokenAccount": p.token_account, "pool": p.pool}))
+        .map(|p| json!({"tokenAccount": p.token_account.to_string(), "pool": p.pool.to_string()}))
         .collect();
-    json!({"owner":owner, "genesisHash":Pubkey::default(), "contextSlot":slot, "positions":positions, "nextCursor":cursor})
+    json!({"owner":owner.to_string(), "genesisHash":Pubkey::default().to_string(), "contextSlot":slot, "positions":positions, "nextCursor":cursor})
 }
 
 #[tokio::test]
@@ -93,7 +93,7 @@ async fn restore_survives_restart_and_pages_using_point_reads_only() {
                 assert_eq!(req["params"][0]["commitment"], "finalized");
                 json!(40)
             }
-            "getGenesisHash" => json!(Pubkey::default()),
+            "getGenesisHash" => json!(Pubkey::default().to_string()),
             "getMultipleAccounts" => {
                 assert_eq!(req["params"][1]["minContextSlot"], 42);
                 assert_eq!(req["params"][1]["commitment"], "finalized");
@@ -112,8 +112,8 @@ async fn restore_survives_restart_and_pages_using_point_reads_only() {
     .await;
     let rpc = RpcClient::new(rpc_url);
     let index = serve(move |req| {
-        assert_eq!(req["owner"], json!(owner));
-        assert_eq!(req["genesisHash"], json!(Pubkey::default()));
+        assert_eq!(req["owner"], json!(owner.to_string()));
+        assert_eq!(req["genesisHash"], json!(Pubkey::default().to_string()));
         assert_eq!(req["minContextSlot"], 40);
         assert_eq!(req["commitment"], "finalized");
         match req["cursor"].as_str() {
@@ -152,21 +152,21 @@ async fn legacy_restore_uses_exact_filters_and_latest_scan_slot() {
         let result = match req["method"].as_str().unwrap() {
             "getSlot" => json!(40),
             "getTokenAccountsByOwner" => {
-                assert_eq!(params[0], json!(owner));
+                assert_eq!(params[0], json!(owner.to_string()));
                 assert_eq!(params[2]["commitment"], "finalized");
-                if params[1]["programId"] == json!(TOKEN_2022_PROGRAM) {
+                if params[1]["programId"] == json!(TOKEN_2022_PROGRAM.to_string()) {
                     json!({"context":{"slot":43},"value":[]})
                 } else {
-                    assert_eq!(params[1]["programId"], json!(TOKEN_PROGRAM));
+                    assert_eq!(params[1]["programId"], json!(TOKEN_PROGRAM.to_string()));
                     let mut parsed = json!(token_ui);
                     parsed["data"] = json!({"program":"spl-token","space":165,"parsed":{
-                        "type":"account","info":{"owner":owner,"mint":mint,"tokenAmount":{"amount":"999"}}
+                        "type":"account","info":{"owner":owner.to_string(),"mint":mint.to_string(),"tokenAmount":{"amount":"999"}}
                     }});
-                    json!({"context":{"slot":42},"value":[{"pubkey":pair.token_account,"account":parsed}]})
+                    json!({"context":{"slot":42},"value":[{"pubkey":pair.token_account.to_string(),"account":parsed}]})
                 }
             }
             "getProgramAccounts" => {
-                assert_eq!(params[0], json!(PUMP_AMM_PROGRAM_ID));
+                assert_eq!(params[0], json!(PUMP_AMM_PROGRAM_ID.to_string()));
                 assert_eq!(params[1]["withContext"], true);
                 assert_eq!(params[1]["dataSlice"], json!({"length":0,"offset":0}));
                 assert_eq!(params[1]["minContextSlot"], 42);
@@ -179,12 +179,12 @@ async fn legacy_restore_uses_exact_filters_and_latest_scan_slot() {
                     assert_eq!(filter["memcmp"]["bytes"], json!(bytes));
                 }
                 json!({"context":{"slot":45},"value":[
-                    {"pubkey":pair.pool.max(other_pool),"account":pool_ui},
-                    {"pubkey":selected,"account":pool_ui}
+                    {"pubkey":pair.pool.max(other_pool).to_string(),"account":pool_ui},
+                    {"pubkey":selected.to_string(),"account":pool_ui}
                 ]})
             }
             "getMultipleAccounts" => {
-                assert_eq!(params[0], json!([pair.token_account, selected]));
+                assert_eq!(params[0], json!([pair.token_account.to_string(), selected.to_string()]));
                 assert_eq!(params[1]["minContextSlot"], 45);
                 json!({"context":{"slot":46},"value":[token_ui,pool_ui]})
             }
@@ -232,7 +232,7 @@ async fn coordinator_aborts_failed_scans_and_reserve_reads_without_installing_mo
     let url = serve(move |req| {
         let result = match req["method"].as_str().unwrap() {
             "getSlot" => json!(40),
-            "getGenesisHash" => json!(Pubkey::default()),
+            "getGenesisHash" => json!(Pubkey::default().to_string()),
             "getMultipleAccounts" => json!({"context":{"slot":46},"value":[token,pool]}),
             "getTokenAccountsByOwner" | "getTokenAccountBalance" => {
                 return json!({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32001,"message":"fixture unavailable"}});
@@ -246,14 +246,10 @@ async fn coordinator_aborts_failed_scans_and_reserve_reads_without_installing_mo
         (None, "Wallet account scan failed"),
         (Some(index.as_str()), "reserve balance"),
     ] {
-        let err = restore_positions_from_wallet(
-            state.clone(),
-            rpc.clone(),
-            send_rpc.clone(),
-            adapter,
-        )
-        .await
-        .unwrap_err();
+        let err =
+            restore_positions_from_wallet(state.clone(), rpc.clone(), send_rpc.clone(), adapter)
+                .await
+                .unwrap_err();
         assert!(err.to_string().contains(expected), "{err:#}");
         assert!(state.read().await.positions.is_empty());
         assert!(state.read().await.trade_logs.is_empty());
@@ -281,7 +277,7 @@ async fn invalid_index_pages_abort_even_after_a_good_first_page() {
     let mut missing_cursor = page(owner, &[], 42, Value::Null);
     missing_cursor.as_object_mut().unwrap().remove("nextCursor");
     let mut wrong_chain = page(owner, &[], 42, Value::Null);
-    wrong_chain["genesisHash"] = json!(Pubkey::new_unique());
+    wrong_chain["genesisHash"] = json!(Pubkey::new_unique().to_string());
     for pages in [
         vec![page(owner, &[], 39, Value::Null)],
         vec![valid.clone(), page(owner, &[], 43, Value::Null)],
