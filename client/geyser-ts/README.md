@@ -67,10 +67,12 @@ GEYSER_LOG_SUBSCRIBE=1
 ## Production-Ready Best Practices
 
 - Ping/Pong handling to keep Yellowstone gRPC streams alive
-- Streams with `subscribeWithReconnect()`: the stream reconnects by itself, replays from the last confirmed slot and emits `Disconnected` with the banks to discard (`onDisconnected` in `src/index.ts`; never dropped by the bounded queue)
+- Streams with `subscribeWithReconnect()`: the stream reconnects by itself, replays from the last confirmed slot and emits `Disconnected` with the banks to discard (`onDisconnected` in `src/index.ts`)
 - When the stream gives up, subscribes again with exponential backoff and `fromSlot` gap recovery, sent as the first request of the new stream: Yellowstone gRPC 17 replays only that request ([Yellowstone gRPC 17](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/alpenglow.md#yellowstone-grpc-17-agave-44))
 - Stops when the server rejects the request with `RESOURCE_EXHAUSTED` (larger than the server's `max_decoding_message_size`): reconnecting would send it again, so `runGeyser` throws and the process exits with status 1 and the server's message. Send a smaller request (fewer accounts, owners or filters)
-- Bounded in-memory queue with drop logging for backpressure safety
+- The runner processes accepted updates and disconnect events in arrival order. Return the promise for asynchronous work from `onUpdate` or `onDisconnected`. The next handler starts when that promise settles. Handler errors are logged and processing continues.
+- The queue holds up to `maxQueueSize` waiting events (default 10,000), plus one running handler. When full, it drops incoming updates. Disconnect events may use 64 additional queue slots. If the reserve also fills, the runner closes the stream and reports an error. Rebuild application state before restarting after this error. Set filters and queue capacity for your handler's sustained rate.
+- A terminal subscription error stops the metrics timer, clears waiting events and rejects `runGeyser` immediately. An already-running handler owns its promise and may still finish. Applications that cancel external work can do so in their error handler.
 - Code-based subscription filters in TypeScript (`src/utils/filter.ts`)
 - Optional runtime metrics logging (rates, queue size, drops)
 - Default filters drop vote/failed transactions to reduce traffic
