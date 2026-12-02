@@ -89,7 +89,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-solana-stream-sdk = "5.2.0"
+solana-stream-sdk = "5.2.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 dotenvy = "0.15"  # Optional: for loading environment variables from .env files
 ```
@@ -99,7 +99,7 @@ UDP shreds (`UdpShredReceiver`, `deshred_shreds_to_component`, …) and the shre
 
 ```toml
 [dependencies]
-solana-stream-sdk = { version = "5.2.0", features = ["udp"] }
+solana-stream-sdk = { version = "5.2.1", features = ["udp"] }
 ```
 
 Since 5.0 the SDK decodes shreds itself: the Merkle shreds Agave 4.4.1 sends, with the

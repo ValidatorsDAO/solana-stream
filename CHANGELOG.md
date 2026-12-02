@@ -10,6 +10,11 @@
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` move to the published SDK 5.0.0 (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and keep it at `=4.4.1`, the version the SDK pins.)
 - `client/shreds-rs`'s README names SDK 5.0, which it builds against in this workspace (it said 4.0). The repository README has a "What's New in v5.0.0 (Rust)" section, says the 16 MiB gRPC windows are in crates.io 5.0.0 and not yet on npm, and its `ShredstreamClient` example targets 5.0.0.
 
+## Rust SDK 5.2.1
+
+- Require h2 0.4.21 (sensitive header indexing and flow-control fixes), rustls 0.23.47 (TLS/QUIC protocol fixes), prost 0.14.6 (wire-type checks for map fields) and bytes 1.12.2 (buffer ordering and integer decoding fixes). These minimums also apply when downstream applications update the SDK in an existing Cargo.lock.
+- Refresh the locked TLS certificate verifier and root lists. Update the optional RocksDB zlib backend lock to libz-sys 1.1.33 for RUSTSEC-2026-0544. [Security scope and remaining advisories](SECURITY.md).
+
 ## Rust SDK 5.2.0 - 2026-12-02
 
 Published from commit `a10ee8ee` using crates.io trusted publishing. The registry archive has SHA-256 `06cfeb3082b5604c13686bead74f7133200bbead063b96a31dad7060657c6565`. [Crate](https://crates.io/crates/solana-stream-sdk/5.2.0) · [GitHub Release](https://github.com/ValidatorsDAO/solana-stream/releases/tag/v5.2.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46896119748)

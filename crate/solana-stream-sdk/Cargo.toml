@@ -1,6 +1,6 @@
 [package]
 name = "solana-stream-sdk"
-version = "5.2.0"
+version = "5.2.1"
 description = "Rust SDK for Solana streaming data"
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
@@ -29,6 +29,10 @@ udp = [
 ]
 
 [dependencies]
+# Tonic already builds both crates. Carry the minimum patched versions into
+# downstream lockfiles when applications update the SDK, without enabling features.
+h2 = { version = "0.4.21", default-features = false }
+rustls = { version = "0.23.47", default-features = false }
 futures = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
