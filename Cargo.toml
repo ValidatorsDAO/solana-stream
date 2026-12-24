@@ -6,6 +6,7 @@ members = [
     "client/shreds-rs",
     "client/geyser-rs",
     "client/shreds-udp-rs",
+    "bench",
 ]
 exclude = [
     "package/solana-shreds-client",

@@ -1,0 +1,29 @@
+[package]
+name = "solana-stream-bench"
+version = "0.0.0"
+description = "Inputs and benchmarks for the Solana Stream SDK. Not published."
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+solana-hash = { workspace = true }
+solana-keypair = { workspace = true }
+solana-ledger = { workspace = true }
+solana-stream-sdk = { workspace = true, features = ["udp"] }
+
+[dev-dependencies]
+criterion = "0.8.2"
+gungraun = "0.20.2"
+solana-message = { workspace = true }
+# The `verify` feature, to check the signatures of the sample.
+solana-transaction = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[[bench]]
+name = "time"
+harness = false
+
+[[bench]]
+name = "instructions"
+harness = false

@@ -91,6 +91,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node }}
+      # Needs no packages: it makes the input from a local RPC answer.
+      - run: node --test bench/inputs/blocks.test.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @validators-dao/solana-stream-sdk build
       - run: pnpm --filter @validators-dao/solana-stream-sdk test
@@ -176,6 +178,8 @@ jobs:
           cargo --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
+      - name: Run each benchmark once, to see that it still works
+        run: cargo test -p solana-stream-bench --bench time --locked
       # The SDK's udp tests (the shred decoder against solana-ledger) on their own: in the
       # workspace run they depend on a client enabling `udp`.
       - name: SDK tests with the udp feature
