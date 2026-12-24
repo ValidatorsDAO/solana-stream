@@ -6,16 +6,15 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
+# No solana-ledger here, not even for the tests: it turns on `simd-accel` of
+# reed-solomon-erasure for the whole build, and the benchmarks would measure an SDK that its
+# users do not have. The package in shreds/ has it, and makes the shreds.
 [dependencies]
 solana-stream-sdk = { workspace = true, features = ["udp"] }
 
 [dev-dependencies]
 criterion = "0.8.2"
 gungraun = "0.20.2"
-solana-hash = { workspace = true }
-solana-keypair = { workspace = true }
-# Makes the shreds. A dev-dependency, as in the SDK: see the licences in deny.toml.
-solana-ledger = { workspace = true }
 solana-message = { workspace = true }
 # The `verify` feature, to check the signatures of the sample.
 solana-transaction = { workspace = true }

@@ -15,7 +15,7 @@ import { promisify } from 'node:util'
 
 test('the same block gives the same file, and another answer is refused', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bench-inputs-'))
-  let transactions = ['one', 'two', 'three']
+  let transactions = ['one', 'two', 'three', 'not taken']
   const rpc = createServer((_, response) => {
     const result = {
       blockhash: 'hash',
@@ -40,7 +40,10 @@ test('the same block gives the same file, and another answer is refused', async 
     ])
   writeFileSync(
     manifest,
-    JSON.stringify({ transactionsPerEntry: 2, blocks: [{ slot: 7 }] }),
+    JSON.stringify({
+      transactionsPerEntry: 2,
+      blocks: [{ slot: 7, first: 3 }],
+    }),
   )
   await run('recorded', '--record')
   await run('again')
@@ -60,7 +63,7 @@ test('the same block gives the same file, and another answer is refused', async 
     Buffer.concat([message('one', 'two'), message('three')]),
   )
 
-  transactions = ['one', 'two', 'four']
+  transactions = ['one', 'two', 'four', 'not taken']
   await assert.rejects(run('changed'), /slot 7: expected SHA-256/)
   assert.equal(existsSync(join(dir, 'changed', '7.entries')), false)
 })
