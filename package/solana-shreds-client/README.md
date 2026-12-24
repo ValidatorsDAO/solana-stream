@@ -87,7 +87,7 @@ import { ShredsClient } from '@validators-dao/solana-stream-sdk'
 
 ### Knowing when the stream stops
 
-From 2.1.0. The TypeScript SDK 4.1.0 still installs 2.0.1, which ignores the last two arguments: until a later SDK depends on 2.1.0, import `ShredsClient` from this package as [above](#direct-usage-nodejs-es-modules).
+From 2.1.0, which the TypeScript SDK installs from 4.2.0 on.
 
 Pass a status callback, and options if you want it to subscribe again:
 

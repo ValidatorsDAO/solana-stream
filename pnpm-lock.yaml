@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@triton-one/yellowstone-grpc':
-        specifier: 10.0.0
-        version: 10.0.0(typescript@6.0.3)
+        specifier: 10.1.0
+        version: 10.1.0(typescript@6.0.3)
       '@validators-dao/solana-stream-sdk':
         specifier: workspace:*
         version: link:package/solana-stream-sdk
@@ -114,14 +114,14 @@ importers:
   package/solana-stream-sdk:
     dependencies:
       '@triton-one/yellowstone-grpc':
-        specifier: 10.0.0
-        version: 10.0.0(typescript@6.0.3)
+        specifier: 10.1.0
+        version: 10.1.0(typescript@6.0.3)
       '@validators-dao/solana-entry-decoder':
         specifier: workspace:*
         version: link:../solana-entry-decoder
       '@validators-dao/solana-shreds-client':
-        specifier: 2.0.1
-        version: 2.0.1
+        specifier: 2.1.0
+        version: 2.1.0
       bs58:
         specifier: 6.0.0
         version: 6.0.0
@@ -1201,28 +1201,28 @@ packages:
       typescript:
         optional: true
 
-  '@triton-one/yellowstone-grpc-napi-darwin-arm64@0.4.0':
-    resolution: {integrity: sha512-5Tle8ap9J6NKEDIWdGb93joF0YrnvBw8bZl3tNs8/kVkol3E1mXpHngY1IGjpTc3Juz35kcj0WYskVUFzTfqUw==}
+  '@triton-one/yellowstone-grpc-napi-darwin-arm64@0.4.1':
+    resolution: {integrity: sha512-nBm4IBA93YB0w4KS9nQGyglJ+jBQvD0npetHkli7JV13pVK6U8Yseg50YJdeoO0Sdsl8XLMyy65yjMcs2jwPkw==}
     cpu: [arm64]
     os: [darwin]
 
-  '@triton-one/yellowstone-grpc-napi-darwin-x64@0.4.0':
-    resolution: {integrity: sha512-Zb1DahsLWqeucigGCcMEf4hqF7iUp+B/BQcpQt47SM4311joAKAvy5DoGnlWn9z7ZWYrBZbhz2blzO49/e8aXg==}
+  '@triton-one/yellowstone-grpc-napi-darwin-x64@0.4.1':
+    resolution: {integrity: sha512-4mAgQgsbyJy40bYCDiYERLjEajMMd2O9z3aa2k+1CLePvbiDgQ+b1biTmAlEkoPzHYkOJPJU48P/I/NKXcHZBg==}
     cpu: [x64]
     os: [darwin]
 
-  '@triton-one/yellowstone-grpc-napi-linux-x64-gnu@0.4.0':
-    resolution: {integrity: sha512-wJnLDJdSiWSD05GuGefNJFODOuk2toQ63ykwuJLfV+DYM1ixIVTfBpx658deMxLeyz5RCVr10A57Ds6fwoSZYA==}
+  '@triton-one/yellowstone-grpc-napi-linux-x64-gnu@0.4.1':
+    resolution: {integrity: sha512-EuRgzuq4pifnoJWroRr/6I0YS5WisXZ1dB4kxxwFZZSoH/wmSLqI55/n4qtyHPB44oEO2o3oG6CEgh04d2RruA==}
     cpu: [x64]
     os: [linux]
 
-  '@triton-one/yellowstone-grpc-napi-linux-x64-musl@0.4.0':
-    resolution: {integrity: sha512-bTQ1grTGkLcIwCkx7ywruOrXQJEcX22l3VufkLI0IxuWvjBUf2XTdi6ahV/ygB71ZplFSVXL0T/4GMhYeVaUSQ==}
+  '@triton-one/yellowstone-grpc-napi-linux-x64-musl@0.4.1':
+    resolution: {integrity: sha512-6S5Wmeb/usaDwaNIhPaMh53XVEKcH/KvDJFkirwF0wZF8oIsl/pUhsArFlzjus3qeLZVYqNG8tqWItbmcUGnXw==}
     cpu: [x64]
     os: [linux]
 
-  '@triton-one/yellowstone-grpc@10.0.0':
-    resolution: {integrity: sha512-sSWfHgkt5qK3/SEcxd/s5pRl9nU76XgW3g6VEKbTIYw67Hpy7LcdtvaTFzNXRpGYuv6N1+jW6Qgwl2viJHzX5Q==}
+  '@triton-one/yellowstone-grpc@10.1.0':
+    resolution: {integrity: sha512-l7Ce5mNyDEFlwtNFtJuc1TkD4bNNdypMFKPK3/aoj24PsVWbnJwwNLUVeypNr6GZ/dU4xHZoz6vTTBMfVW/WHw==}
     engines: {node: '>=20.18.0'}
 
   '@turbo/darwin-64@2.10.0':
@@ -1261,8 +1261,8 @@ packages:
   '@types/node@24.13.2':
     resolution: {integrity: sha512-fRa09kZTgu8o71KFcDjUFuc7F+dEbZYZmkI0mg5YBTRs0yMKjYHsq/c0urDKeDb+D5qVgXOdFcuu+DZPKOITwA==}
 
-  '@validators-dao/solana-shreds-client@2.0.1':
-    resolution: {integrity: sha512-U37oAL4oE32iSAhTeAzyO8BMae1jL4bUhWj45jylErGQDFNkOTHcvMmATprxF0t00eg6jCAHhRlJiCfeVQlfNg==}
+  '@validators-dao/solana-shreds-client@2.1.0':
+    resolution: {integrity: sha512-L/tM55jGT22yaLiool/uCzLr9us8KYFLjEkcl5ZXwsK2oqzURkGtl2SjQqsnjpKyysZuIb61ctG18tLm81TGuQ==}
     engines: {node: '>=22', npm: please_use_pnpm_instead, pnpm: '>=10'}
 
   acorn@8.15.0:
@@ -2523,29 +2523,29 @@ snapshots:
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
 
-  '@triton-one/yellowstone-grpc-napi-darwin-arm64@0.4.0':
+  '@triton-one/yellowstone-grpc-napi-darwin-arm64@0.4.1':
     optional: true
 
-  '@triton-one/yellowstone-grpc-napi-darwin-x64@0.4.0':
+  '@triton-one/yellowstone-grpc-napi-darwin-x64@0.4.1':
     optional: true
 
-  '@triton-one/yellowstone-grpc-napi-linux-x64-gnu@0.4.0':
+  '@triton-one/yellowstone-grpc-napi-linux-x64-gnu@0.4.1':
     optional: true
 
-  '@triton-one/yellowstone-grpc-napi-linux-x64-musl@0.4.0':
+  '@triton-one/yellowstone-grpc-napi-linux-x64-musl@0.4.1':
     optional: true
 
-  '@triton-one/yellowstone-grpc@10.0.0(typescript@6.0.3)':
+  '@triton-one/yellowstone-grpc@10.1.0(typescript@6.0.3)':
     dependencies:
       '@bufbuild/protobuf': 2.15.0
       '@solana/addresses': 7.1.1(typescript@6.0.3)
       '@solana/rpc-api': 7.1.1(typescript@6.0.3)
       '@solana/rpc-types': 7.1.1(typescript@6.0.3)
     optionalDependencies:
-      '@triton-one/yellowstone-grpc-napi-darwin-arm64': 0.4.0
-      '@triton-one/yellowstone-grpc-napi-darwin-x64': 0.4.0
-      '@triton-one/yellowstone-grpc-napi-linux-x64-gnu': 0.4.0
-      '@triton-one/yellowstone-grpc-napi-linux-x64-musl': 0.4.0
+      '@triton-one/yellowstone-grpc-napi-darwin-arm64': 0.4.1
+      '@triton-one/yellowstone-grpc-napi-darwin-x64': 0.4.1
+      '@triton-one/yellowstone-grpc-napi-linux-x64-gnu': 0.4.1
+      '@triton-one/yellowstone-grpc-napi-linux-x64-musl': 0.4.1
     transitivePeerDependencies:
       - fastestsmallesttextencoderdecoder
       - typescript
@@ -2574,7 +2574,7 @@ snapshots:
     dependencies:
       undici-types: 7.18.2
 
-  '@validators-dao/solana-shreds-client@2.0.1': {}
+  '@validators-dao/solana-shreds-client@2.1.0': {}
 
   acorn@8.15.0: {}
 
