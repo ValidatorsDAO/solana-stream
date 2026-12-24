@@ -6,6 +6,7 @@ import type {
 
 import {
   errorText,
+  isUnavailable,
   refusedPosition,
   resourceExhaustedMessage,
 } from '@/lib/grpcStatus'
@@ -20,9 +21,6 @@ const YIELD_EVERY = 1024
 
 /** Some servers do not answer GetSlot, and the stream should not wait for it. */
 const GET_SLOT_TIMEOUT_MS = 3_000
-
-/** A server that refuses a request ends it well within this time, the stream's retries included. */
-const REFUSAL_MS = 30_000
 
 /** A server can count a connection that went silent until it notices, too. */
 const SILENT_CONNECTION_COUNTS_MS = 120_000
@@ -250,7 +248,7 @@ export const runGeyser = async ({
       let sawUpdates = false
       let overflow: Error | undefined
       let silent = false
-      let startsAtTip = false
+      let startSlot: number | null = null
       let opened = false
       let reached = false
       const startedAt = Date.now()
@@ -258,28 +256,23 @@ export const runGeyser = async ({
       watchdog.silence.catch(() => {
         silent = true
       })
-      // The runner gave up on this attempt: it must not open a stream any more.
-      const checkGivenUp = () => {
-        if (silent) throw new Error('Given up after a silence')
-      }
       const subscribe = async () => {
         const client = createClient()
         await client.connect()
-        checkGivenUp()
         const version = await client.getVersion()
-        checkGivenUp()
         reached = true
+        const position = resumePoint.fromSlot()
         // A drop before the first update would leave no position. The server knows one; some
         // servers do not answer this.
-        if (resumePoint.fromSlot() === null && !currentRequest.fromSlot) {
+        if (position === null && !currentRequest.fromSlot) {
           const answer = await answerWithin(
             GET_SLOT_TIMEOUT_MS,
             client.getSlot(currentRequest.commitment),
           )
-          checkGivenUp()
-          if (answer) resumePoint.onStart(Number(answer.slot))
-          startsAtTip = true
+          startSlot = answer && Number(answer.slot)
         }
+        // The runner gave up on this attempt: it must not open a stream any more.
+        if (silent) throw new Error('Given up after a silence')
         console.log('version: ', version)
         if (logSubscriptions) {
           console.log('Sending subscription request...')
@@ -287,14 +280,19 @@ export const runGeyser = async ({
         // The server replays only from the first request of a stream (Yellowstone gRPC 17),
         // so the resume point goes into this one. The stream keeps track of it from here on.
         const stream = await client.subscribeWithReconnect(
-          startsAtTip
-            ? currentRequest
-            : withResumeSlot(currentRequest, resumePoint.fromSlot()),
+          withResumeSlot(currentRequest, position),
         )
         opened = true
         // Too late: nobody would read or close it.
         if (silent) stream.destroy()
         return stream
+      }
+      // The stream started once the server sent something. Yellowstone pings at once.
+      let started = false
+      const start = () => {
+        started = true
+        if (startSlot !== null) resumePoint.onStart(startSlot)
+        startSlot = null
       }
       try {
         const stream = await Promise.race([subscribe(), watchdog.silence])
@@ -325,6 +323,7 @@ export const runGeyser = async ({
             if (overflow) stream.destroy(overflow)
             return
           }
+          if (!started) start()
           const update = event.update as any
           if (update?.ping != undefined) {
             writeRequest(stream, { ping: { id: 1 } }).catch((error) =>
@@ -368,17 +367,18 @@ export const runGeyser = async ({
             { cause: error },
           )
         }
+        if (opened && silent && !started) start()
         const hadPosition =
           resumePoint.fromSlot() !== null || Boolean(currentRequest.fromSlot)
-        let lost = hadPosition ? refusedPosition(error) : null
-        const refused =
-          hadPosition &&
-          reached &&
-          !sawUpdates &&
-          !silent &&
-          exhausted === null &&
-          now - startedAt < REFUSAL_MS
-        if (!lost && resumePoint.onFailure(refused)) lost = { oldestSlot: null }
+        const named = hadPosition ? refusedPosition(error) : null
+        // Whatever the reason, do not ask for the same slot forever.
+        const notRefused =
+          !hadPosition || !reached || exhausted !== null || isUnavailable(error)
+        const lost =
+          named ??
+          (resumePoint.onFailure({ startedAt, notRefused, silent }, now)
+            ? { oldestSlot: null }
+            : null)
         if (lost) {
           resumePoint.onLost(lost.oldestSlot, now)
           currentRequest = { ...currentRequest, fromSlot: undefined }
@@ -391,8 +391,8 @@ export const runGeyser = async ({
         } else {
           console.error(`Connection failed. Retrying ...`, error)
         }
-        // An open stream dropped, and nobody knows where it was.
-        const unknownPosition = opened && !hadPosition
+        // A stream dropped, and nobody knows where it was.
+        const unknownPosition = started && !hadPosition
         // The stream did not report this drop itself (it fell silent, or gave up).
         const partialBanks = resumePoint.takePartialBanks()
         if (partialBanks.length > 0) {
@@ -406,7 +406,7 @@ export const runGeyser = async ({
           overflow = enqueueControl({ type: 'UpdatesLost', replayFromSlot })
         }
         if (overflow) throw overflow
-        retries = sawUpdates || lost ? 0 : retries + 1
+        retries = sawUpdates || named ? 0 : retries + 1
         if (retries > maxRetries) {
           throw error
         }

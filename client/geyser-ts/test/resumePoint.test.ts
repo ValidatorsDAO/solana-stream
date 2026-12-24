@@ -23,6 +23,35 @@ test('a position lost once moves to the oldest slot, lost again at once to the t
   assert.equal(point.fromSlot(), null)
 })
 
+test('a position is given up after 2 minutes of refusals in a row', () => {
+  const point = createResumePoint()
+  const fail = (now: number, attempt = {}) =>
+    point.onFailure(
+      { startedAt: now - 5_000, notRefused: false, silent: false, ...attempt },
+      now,
+    )
+  assert.equal(fail(10_000), false)
+  assert.equal(fail(129_000), false)
+  assert.equal(fail(130_000), true)
+
+  // Each of these starts the 2 minutes over.
+  for (const reset of [
+    () => point.onUpdate(account('500'), 0),
+    () => point.onLost(null, 0),
+    () => fail(200_000, { notRefused: true }),
+    () => fail(200_000, { startedAt: 100_000 }), // it lived for long
+  ]) {
+    fail(0)
+    reset()
+    assert.equal(fail(200_000), false, String(reset))
+    reset()
+  }
+
+  // A server that says nothing at all to this position refuses it, too.
+  fail(0)
+  assert.equal(fail(130_000, { startedAt: 90_000, silent: true }), true)
+})
+
 test('every kind of update moves the position', () => {
   for (const kind of [
     'account',

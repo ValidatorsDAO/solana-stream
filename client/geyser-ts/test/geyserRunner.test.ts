@@ -85,12 +85,19 @@ const fakeClient = (stream: (request: any) => ScriptedStream) =>
     subscribeWithReconnect: async (request: any) => stream(request),
   }) as any
 
-/** The runner's delays without the wait. Its timeouts shrink as well: turn the watchdog off. */
+/** Delays pass on the clock, without the wait. Timeouts as well: turn the watchdog off. */
 const { setTimeout: realSetTimeout } = globalThis
-const skipDelays = (t: TestContext) =>
+const skipDelays = (t: TestContext) => {
+  let clock = 1_000_000
+  t.mock.method(Date, 'now', () => clock)
   t.mock.method(globalThis, 'setTimeout', (run: () => void, ms = 0) =>
-    realSetTimeout(run, Math.min(ms, 5)),
+    realSetTimeout(() => {
+      clock += ms
+      run()
+    }, 1),
   )
+}
+const ping = { type: 'Update', update: { ping: {} } }
 
 /**
  * Runs the runner on one scripted stream per subscription. The one after the last ends it.
@@ -397,7 +404,7 @@ test('a drop before the first update resumes from where the chain was, or is tol
   t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
   skipDelays(t)
-  const drop = () => new ScriptedStream([], napiUnavailable())
+  const drop = () => new ScriptedStream([ping], napiUnavailable())
   const at1000 = async () => ({ slot: '1000' })
   const known = await runScript([drop], {}, at1000)
   assert.deepEqual(known.fromSlots, [undefined, '1000'])
@@ -417,7 +424,13 @@ test('a drop before the first update resumes from where the chain was, or is tol
     () => {
       throw napiUnavailable()
     },
+    () =>
+      new ScriptedStream(
+        [],
+        napiStatus('Client specified an invalid argument', 'no such filter'),
+      ),
   ])
+  assert.deepEqual(neverOpened.fromSlots, [undefined, undefined, undefined])
   assert.deepEqual(neverOpened.seen, [])
 
   // At confirmed, a processed slot says nothing about the content.
@@ -436,6 +449,19 @@ test('a drop before the first update resumes from where the chain was, or is tol
     at1000,
   )
   assert.deepEqual(early.seen, ['disconnected::null', 'lost:null'])
+})
+
+test('a stream that never says anything resumes from where the chain was', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const { fromSlots } = await runScript(
+    [
+      () => new ScriptedStream([]),
+      () => new ScriptedStream([accountUpdate('1100')], napiUnavailable()),
+    ],
+    { idleTimeoutMs: 100 },
+    async () => ({ slot: '1000' }),
+  )
+  assert.deepEqual(fromSlots, [undefined, '1000', '1099'])
 })
 
 test('a silence long after an update does not report its bank', async (t) => {
@@ -460,26 +486,28 @@ test('a silence long after an update does not report its bank', async (t) => {
   assert.deepEqual(seen, ['update:500', 'update:600'])
 })
 
-test('a slot that the server keeps refusing is given up, whatever it says', async (t) => {
+test('a slot that the server refuses for 2 minutes is given up, whatever it says', async (t) => {
   t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
   skipDelays(t)
   // The client reports its own reconnects, and a server can ping before it refuses.
   const refuse = () =>
     new ScriptedStream(
-      [disconnected([], '499'), { type: 'Update', update: { ping: {} } }],
+      [disconnected([], '499'), ping],
       napiStatus('Internal error', 'some other words'),
     )
   const { fromSlots, seen } = await runScript([
     () => new ScriptedStream([accountUpdate('500')], napiUnavailable()),
-    // A network that is down says nothing about the position.
-    ...Array(6).fill('unreachable'),
+    // Neither a network that is down nor a server that is says anything about the slot.
+    ...Array(10).fill('unreachable'),
+    ...Array(10).fill(() => new ScriptedStream([], napiUnavailable())),
+    // The delay between attempts is 30 s by now: at 0, 30, 60, 90 and 120 s.
     ...Array(5).fill(refuse),
     () => new ScriptedStream([accountUpdate('900')], napiUnavailable()),
   ])
   assert.deepEqual(fromSlots, [
     undefined,
-    ...Array(5).fill('499'),
+    ...Array(15).fill('499'),
     undefined,
     '899',
   ])

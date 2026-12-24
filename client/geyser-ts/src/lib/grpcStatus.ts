@@ -48,12 +48,21 @@ export const resourceExhaustedMessage = (error: unknown): string | null => {
 // How servers refuse a `fromSlot` they cannot replay. The status code differs between them and
 // between their versions, so the words decide. The group is the oldest slot they have.
 const REFUSED_POSITION = [
-  /is not available, last available: (\d+)/, // Yellowstone gRPC
-  /from_slot is not supported/, // Yellowstone gRPC without a replay window
-  /first available slot: (\d+)/, // Richat
-  /failed to get replay position for slot/, // Richat
-  /code: 'Unrecoverable data loss or corruption'/, // LaserStream
+  // Yellowstone gRPC, then without a replay window
+  /is not available, last available: (\d+)/,
+  /from_slot is not supported/,
+  // Richat
+  /first available slot: (\d+)/,
+  /failed to get replay position for slot/,
+  /replay `from_slot` available only for/,
+  /blocks are not possible to replay/,
+  // LaserStream. Richat uses this code for a client that reads too slowly, too.
+  /code: 'Unrecoverable data loss or corruption'(?!.*"(lagged|closed)")/,
 ]
+
+/** The server, or one behind it, is not there for now. That says nothing about the request. */
+export const isUnavailable = (error: unknown): boolean =>
+  /code: 'The service is currently unavailable'/.test(errorText(error))
 
 /** The messages of `error` and its causes, in one line. */
 export const errorText = (error: unknown): string => {

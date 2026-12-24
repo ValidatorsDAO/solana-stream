@@ -22,10 +22,27 @@ test('the words of each server for a slot it cannot replay from', () => {
       'failed to get replay position for slot 100',
       null,
     ],
+    [
+      'Client specified an invalid argument',
+      'replay `from_slot` available only for `processed` commitment',
+      null,
+    ],
+    [
+      'Client specified an invalid argument',
+      'blocks are not possible to replay',
+      null,
+    ],
     ['Unrecoverable data loss or corruption', '', null],
   ] as const) {
     const error = napiError(code, message)
     assert.deepEqual(refusedPosition(error), { oldestSlot }, message)
   }
-  assert.equal(refusedPosition(napiError('Internal error', 'other')), null)
+  for (const [code, message] of [
+    ['Internal error', 'other'],
+    // Richat, to a client that reads too slowly.
+    ['Unrecoverable data loss or corruption', 'lagged'],
+    ['Operation was attempted past the valid range', 'lagged'],
+  ]) {
+    assert.equal(refusedPosition(napiError(code, message)), null, message)
+  }
 })

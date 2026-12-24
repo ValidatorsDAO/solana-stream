@@ -10,8 +10,12 @@ const OLDEST_SLOT_MARGIN: u64 = 10;
 /// A position lost again within this time was outrun by the server's window.
 const CHASE: Duration = Duration::from_secs(30);
 
-/// Attempts from the same position that a server may end at once before it is given up.
-const MAX_REFUSALS: u32 = 5;
+/// How long a server may keep refusing a position, for a reason that does not name it, before
+/// it is given up. Servers replay the last 1 to 2 minutes, so by then nothing is left to lose.
+pub const REFUSED_FOR: Duration = Duration::from_secs(120);
+
+/// An attempt that lived longer was not refused. The stream retries for some seconds itself.
+const REFUSAL: Duration = Duration::from_secs(30);
 
 /// The content of a bank arrives within a slot or two; what is older than this is whole.
 const BANK_COMPLETE: Duration = Duration::from_secs(5);
@@ -26,7 +30,17 @@ pub struct ResumePoint {
     content_at: Option<Instant>,
     message_at: Option<Instant>,
     lost_at: Option<Instant>,
-    refusals: u32,
+    refused_for: Duration,
+    refused_at: Option<Instant>,
+}
+
+/// How a subscription ended.
+pub struct FailedAttempt {
+    pub started: Instant,
+    /// It never got to the server, or the answer blames something other than the request.
+    pub not_refused: bool,
+    /// It ended because nothing arrived.
+    pub silent: bool,
 }
 
 /// The server cannot replay from the slot it was asked for. It gives the same answer from then
@@ -54,16 +68,20 @@ impl RefusedPosition {
             || message.contains("from_slot is not supported")
             // Richat.
             || message.contains("failed to get replay position for slot")
-            // LaserStream.
-            || status.code() == Code::DataLoss;
+            || message.contains("replay `from_slot` available only for")
+            || message.contains("blocks are not possible to replay")
+            // LaserStream. Richat uses this code for a client that reads too slowly, too.
+            || (status.code() == Code::DataLoss && !["lagged", "closed"].contains(&message));
         refused.then_some(Self { oldest_slot })
     }
 }
 
 impl ResumePoint {
-    pub fn new(commitment: Option<i32>) -> Self {
+    /// `refused_for` is [`REFUSED_FOR`], which the tests shorten.
+    pub fn new(commitment: Option<i32>, refused_for: Duration) -> Self {
         Self {
             commitment: commitment.unwrap_or_default(),
+            refused_for,
             ..Self::default()
         }
     }
@@ -75,7 +93,7 @@ impl ResumePoint {
 
     /// The slot the chain was at when a stream without a position was opened.
     pub fn on_start(&mut self, slot: u64) {
-        self.slot = Some(slot);
+        self.slot.get_or_insert(slot);
     }
 
     /// Call for every message, pings included.
@@ -102,6 +120,7 @@ impl ResumePoint {
         };
         let resume = self.slot.unwrap_or(0).max(slot.saturating_sub(1));
         self.slot = Some(resume);
+        self.refused_at = None;
         let Some(bank_id) = bank_id else { return };
         self.content_at = Some(now);
         let bank = GeyserBankRef { slot, bank_id };
@@ -121,12 +140,14 @@ impl ResumePoint {
         self.banks.clear();
     }
 
-    /// An attempt from this position failed, for a reason that does not name it. `refused`
-    /// when the server was there and ended it at once. Returns true when that happened too
-    /// often in a row: whatever the reason is, asking for the same slot again does not help.
-    pub fn on_failure(&mut self, refused: bool) -> bool {
-        self.refusals = if refused { self.refusals + 1 } else { 0 };
-        self.refusals >= MAX_REFUSALS
+    /// An attempt failed for a reason that does not name the position. Returns true when the
+    /// server has refused it for so long that asking for it again does not help.
+    pub fn on_failure(&mut self, attempt: &FailedAttempt, now: Instant) -> bool {
+        if attempt.not_refused || (!attempt.silent && now - attempt.started >= REFUSAL) {
+            self.refused_at = None;
+            return false;
+        }
+        now - *self.refused_at.get_or_insert(now) >= self.refused_for
     }
 
     /// The server no longer has the position. Moves to the oldest slot it has, or to the tip.
@@ -136,7 +157,7 @@ impl ResumePoint {
             .filter(|_| !chasing)
             .map(|slot| slot + OLDEST_SLOT_MARGIN);
         self.lost_at = Some(now);
-        self.refusals = 0;
+        self.refused_at = None;
     }
 
     /// The banks that a drop left in part, unless `on_disconnected` reported them. Once.
@@ -151,7 +172,7 @@ impl ResumePoint {
 
 #[cfg(test)]
 mod tests {
-    use super::{RefusedPosition, ResumePoint};
+    use super::{FailedAttempt, RefusedPosition, ResumePoint, REFUSED_FOR};
     use solana_stream_sdk::yellowstone_grpc_proto::geyser::SubscribeUpdateAccount;
     use solana_stream_sdk::{GeyserSubscribeUpdate, GeyserUpdateOneof};
     use std::time::Duration;
@@ -172,12 +193,27 @@ mod tests {
                 Status::invalid_argument("failed to get replay position for slot 100"),
                 None,
             ),
+            (
+                Status::invalid_argument(
+                    "replay `from_slot` available only for `processed` commitment",
+                ),
+                None,
+            ),
+            (
+                Status::invalid_argument("blocks are not possible to replay"),
+                None,
+            ),
             (Status::data_loss(""), None),
         ] {
             let refused = RefusedPosition::from_status(&status);
             assert_eq!(refused, Some(RefusedPosition { oldest_slot }), "{status}");
         }
-        for status in [Status::internal("other"), Status::out_of_range("lagged")] {
+        // Richat, to a client that reads too slowly: "lagged".
+        for status in [
+            Status::internal("other"),
+            Status::out_of_range("lagged"),
+            Status::data_loss("lagged"),
+        ] {
             assert_eq!(RefusedPosition::from_status(&status), None, "{status}");
         }
     }
@@ -215,6 +251,62 @@ mod tests {
     }
 
     #[test]
+    fn a_position_is_given_up_after_two_minutes_of_refusals_in_a_row() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let refused = |now| FailedAttempt {
+            started: now - Duration::from_secs(5),
+            not_refused: false,
+            silent: false,
+        };
+        let mut point = ResumePoint::new(None, REFUSED_FOR);
+        let mut fail = |now| point.on_failure(&refused(now), now);
+        assert!(!fail(at(10)));
+        assert!(!fail(at(129)));
+        assert!(fail(at(130)));
+
+        // Each of these starts the two minutes over.
+        type Reset = fn(&mut ResumePoint, Instant);
+        let resets: [Reset; 4] = [
+            |point, now| point.on_update(&account(500), now),
+            |point, now| point.on_lost(None, now),
+            |point, now| {
+                let attempt = FailedAttempt {
+                    started: now,
+                    not_refused: true,
+                    silent: false,
+                };
+                assert!(!point.on_failure(&attempt, now));
+            },
+            // It lived for long.
+            |point, now| {
+                let attempt = FailedAttempt {
+                    started: now - Duration::from_secs(60),
+                    not_refused: false,
+                    silent: false,
+                };
+                assert!(!point.on_failure(&attempt, now));
+            },
+        ];
+        for (i, reset) in resets.iter().enumerate() {
+            let mut point = ResumePoint::new(None, REFUSED_FOR);
+            point.on_failure(&refused(at(100)), at(100));
+            reset(&mut point, at(200));
+            assert!(!point.on_failure(&refused(at(300)), at(300)), "reset {i}");
+        }
+
+        // A server that says nothing at all to this position refuses it, too.
+        let mut point = ResumePoint::new(None, REFUSED_FOR);
+        point.on_failure(&refused(at(100)), at(100));
+        let silent = FailedAttempt {
+            started: at(200),
+            not_refused: false,
+            silent: true,
+        };
+        assert!(point.on_failure(&silent, at(240)));
+    }
+
+    #[test]
     fn every_kind_of_update_moves_the_position() {
         use solana_stream_sdk::yellowstone_grpc_proto::geyser::*;
         macro_rules! update {
@@ -249,7 +341,7 @@ mod tests {
     #[test]
     fn a_slot_status_ahead_of_the_commitment_does_not_move_the_position() {
         use solana_stream_sdk::yellowstone_grpc_proto::geyser::SubscribeUpdateSlot;
-        let mut point = ResumePoint::new(Some(1));
+        let mut point = ResumePoint::new(Some(1), REFUSED_FOR);
         for (slot, status) in [(500, 1), (510, 0)] {
             let update = GeyserSubscribeUpdate {
                 update_oneof: Some(GeyserUpdateOneof::Slot(SubscribeUpdateSlot {

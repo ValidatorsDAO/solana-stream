@@ -7,7 +7,7 @@
 //! silent, the runner subscribes again with `from_slot`. When the server no longer has that
 //! slot, it continues from the oldest one the server has, or at the live tip, and tells the
 //! receiver.
-use crate::runtime::resume::{RefusedPosition, ResumePoint};
+use crate::runtime::resume::{FailedAttempt, RefusedPosition, ResumePoint, REFUSED_FOR};
 use anyhow::Context;
 use futures::{SinkExt, StreamExt};
 use log::{error, info, warn};
@@ -40,10 +40,6 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Some servers do not answer `GetSlot`, and the stream should not wait for it.
 const GET_SLOT_TIMEOUT: Duration = Duration::from_secs(3);
-
-/// A server that refuses a request ends it well within this time, the stream's retries
-/// included.
-const REFUSAL: Duration = Duration::from_secs(30);
 
 /// A server can count a connection that went silent until it notices, too.
 const SILENT_CONNECTION_COUNTS: Duration = Duration::from_secs(120);
@@ -88,6 +84,7 @@ pub async fn run_geyser_stream(
         reconnect_backoff: RECONNECT_BACKOFF,
         idle_timeout: IDLE_TIMEOUT,
         resubscribe_delay: RESUBSCRIBE_DELAY,
+        refused_for: REFUSED_FOR,
     };
     run_with_timing(grpc_endpoint, x_token, request, events_tx, timing).await
 }
@@ -97,6 +94,7 @@ struct Timing {
     reconnect_backoff: GeyserBackoff,
     idle_timeout: Duration,
     resubscribe_delay: Duration,
+    refused_for: Duration,
 }
 
 async fn run_with_timing(
@@ -107,7 +105,7 @@ async fn run_with_timing(
     timing: Timing,
 ) -> anyhow::Result<()> {
     let mut delay = timing.resubscribe_delay;
-    let mut resume_point = ResumePoint::new(request.commitment);
+    let mut resume_point = ResumePoint::new(request.commitment, timing.refused_for);
     let mut silent_connection_until = Instant::now();
     loop {
         let started = Instant::now();
@@ -151,24 +149,36 @@ async fn run_with_timing(
             return Err(anyhow::anyhow!("the update receiver was dropped"));
         }
 
+        let silent = error.is::<Elapsed>();
+        if progress.opened && silent && !progress.started {
+            progress.start(&mut resume_point);
+        }
         let status = status_of(&error);
         let had_position = resume_point.from_slot().is_some() || request.from_slot.is_some();
-        let mut lost = status
+        let named = status
             .filter(|_| had_position)
             .and_then(RefusedPosition::from_status);
-        let refused = had_position
-            && progress.reached
-            && !progress.saw_updates
-            && !error.is::<Elapsed>()
-            && exhausted.is_none()
-            && now - started < REFUSAL;
-        if lost.is_none() && resume_point.on_failure(refused) {
-            lost = Some(RefusedPosition { oldest_slot: None });
-        }
+        let resets_delay = named.is_some();
+        // Whatever the reason, do not ask for the same slot forever.
+        let attempt = FailedAttempt {
+            started,
+            not_refused: !had_position
+                || !progress.reached
+                || exhausted.is_some()
+                || status.is_some_and(|status| status.code() == Code::Unavailable),
+            silent,
+        };
+        let lost = named.or_else(|| {
+            resume_point
+                .on_failure(&attempt, now)
+                .then_some(RefusedPosition { oldest_slot: None })
+        });
         if let Some(lost) = &lost {
             resume_point.on_lost(lost.oldest_slot, now);
             request.from_slot = None;
-            delay = timing.resubscribe_delay;
+            if resets_delay {
+                delay = timing.resubscribe_delay;
+            }
             warn!(
                 "The server does not replay from the slot to resume from ({error:#}). \
                  Continuing from slot {:?}: updates may be missing.",
@@ -178,8 +188,8 @@ async fn run_with_timing(
             error!("Geyser stream failed: {error:#}");
         }
         let replay_from_slot = resume_point.from_slot();
-        // An open stream dropped, and nobody knows where it was.
-        let unknown_position = progress.opened && !had_position;
+        // A stream dropped, and nobody knows where it was.
+        let unknown_position = progress.started && !had_position;
         // The stream did not report this drop itself (it fell silent, or gave up).
         let partial_banks = resume_point.take_partial_banks();
         if !partial_banks.is_empty() {
@@ -205,7 +215,20 @@ async fn run_with_timing(
 struct Progress {
     reached: bool,
     opened: bool,
+    /// The server sent something. Yellowstone pings at once.
+    started: bool,
+    /// The slot the server reported before a stream without a position.
+    start_slot: Option<u64>,
     saw_updates: bool,
+}
+
+impl Progress {
+    fn start(&mut self, resume_point: &mut ResumePoint) {
+        self.started = true;
+        if let Some(slot) = self.start_slot.take() {
+            resume_point.on_start(slot);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -249,7 +272,7 @@ async fn stream_once(
         // servers do not answer this.
         let commitment = request.commitment.and_then(|c| c.try_into().ok());
         if let Ok(Ok(answer)) = timeout(GET_SLOT_TIMEOUT, client.get_slot(commitment)).await {
-            resume_point.on_start(answer.slot);
+            progress.start_slot = Some(answer.slot);
         }
     }
     let (mut sink, mut stream) =
@@ -265,6 +288,9 @@ async fn stream_once(
         let event = event?;
         let now = Instant::now();
         resume_point.on_message(now);
+        if !progress.started && matches!(event, GeyserReconnectEvent::Update(_)) {
+            progress.start(resume_point);
+        }
         match event {
             GeyserReconnectEvent::Update(update) => match &update.update_oneof {
                 Some(GeyserUpdateOneof::Ping(_)) => {
@@ -422,6 +448,7 @@ mod tests {
             reconnect_backoff: GeyserBackoff::new(Duration::from_millis(1), 1.0, stream_retries),
             idle_timeout,
             resubscribe_delay: Duration::from_millis(10),
+            refused_for: Duration::from_millis(100),
         }
     }
 
@@ -584,6 +611,10 @@ mod tests {
         )
     }
 
+    fn ping() -> Result<SubscribeUpdate, Status> {
+        update("", UpdateOneof::Ping(SubscribeUpdatePing {}))
+    }
+
     fn dropped() -> Result<SubscribeUpdate, Status> {
         Err(Status::unavailable("connection reset"))
     }
@@ -710,7 +741,7 @@ mod tests {
     async fn a_drop_before_the_first_update_resumes_from_where_the_chain_was_or_is_told() {
         let drop_first = |call| -> UpdateStream {
             match call {
-                0 => Box::pin(stream::iter([dropped()])),
+                0 => Box::pin(stream::iter([ping(), dropped()])),
                 _ => Box::pin(stream::pending()),
             }
         };
@@ -749,6 +780,20 @@ mod tests {
         )
         .await;
         assert_eq!(events, ["disconnected [] None", "lost None"]);
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_never_says_anything_resumes_from_where_the_chain_was() {
+        let (from_slots, _) = run_until(
+            2,
+            0,
+            Duration::from_millis(100),
+            Default::default(),
+            Some(1000),
+            |_| Box::pin(stream::pending()),
+        )
+        .await;
+        assert_eq!(from_slots, [None, Some(1000)]);
     }
 
     #[tokio::test]
@@ -811,8 +856,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_slot_that_the_server_keeps_refusing_is_given_up_whatever_it_says() {
+        // The delays are 10, 20, 40, … ms, and the runner gives the slot up after 100 ms.
         let (from_slots, events) = run_until(
-            7,
+            8,
             0,
             super::IDLE_TIMEOUT,
             Default::default(),
@@ -820,27 +866,32 @@ mod tests {
             |call| match call {
                 0 => Box::pin(stream::iter([account(500), dropped()])),
                 // A server can ping before it refuses.
-                1..=5 => Box::pin(stream::iter([
-                    update("", UpdateOneof::Ping(SubscribeUpdatePing {})),
+                _ => Box::pin(stream::iter([
+                    ping(),
                     Err(Status::internal("some other words")),
                 ])),
-                _ => Box::pin(stream::pending()),
             },
         )
         .await;
-        let refused = Some(499);
-        assert_eq!(
-            from_slots,
-            [None, refused, refused, refused, refused, refused, None]
-        );
-        assert_eq!(
-            events,
-            [
-                "update 500",
-                "disconnected [(500, 7)] Some(499)",
-                "lost None"
-            ]
-        );
+        let kept = from_slots.iter().filter(|slot| **slot == Some(499)).count();
+        assert!((3..=6).contains(&kept), "{from_slots:?}");
+        assert_eq!(from_slots.last(), Some(&None));
+        assert!(events.contains(&"lost None".to_string()), "{events:?}");
+
+        // A server that is not there for now says nothing about the slot.
+        let (from_slots, _) = run_until(
+            8,
+            0,
+            super::IDLE_TIMEOUT,
+            Default::default(),
+            None,
+            |call| match call {
+                0 => Box::pin(stream::iter([account(500), dropped()])),
+                _ => Box::pin(stream::iter([dropped()])),
+            },
+        )
+        .await;
+        assert_eq!(from_slots[1..], [Some(499); 7]);
     }
 
     #[tokio::test]
