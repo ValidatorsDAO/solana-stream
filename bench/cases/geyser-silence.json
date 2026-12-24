@@ -2,8 +2,8 @@
   "about": "The stream stays open and sends nothing more. The client notices, subscribes again, and has every slot.",
   "service": "geyser",
   "streams": [
-    { "live": 100, "until": 119, "then": "silence" },
-    { "live": 130, "until": 139, "then": "silence" }
+    { "live": 100, "until": 119, "cut_short": true },
+    { "live": 130, "until": 139 }
   ],
   "result": { "slots": [[100, 139]], "missed": false }
 }

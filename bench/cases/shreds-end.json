@@ -1,9 +1,9 @@
 {
-  "about": "The server ends the stream without an error. Shreds streams cannot replay, so the client goes on at the live tip and says that entries may be missing.",
+  "about": "The server ends the stream without an error. Shreds streams cannot replay, so the client goes on at the live slot and says that entries may be missing.",
   "service": "shredstream",
   "streams": [
-    { "live": 100, "until": 119, "then": { "status": "OK" } },
-    { "live": 130, "until": 139, "then": "silence" }
+    { "live": 100, "until": 119, "end": { "status": "OK" } },
+    { "live": 130, "until": 139 }
   ],
   "result": {
     "slots": [

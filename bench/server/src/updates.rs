@@ -70,9 +70,13 @@ fn transaction(from: &VersionedTransaction) -> Transaction {
     }
 }
 
-/// What a slot has for a request: a transaction, an account, the block meta and the slot
+/// How many transactions a slot has.
+pub const TRANSACTIONS: u8 = 3;
+
+/// What a slot has for a request: its transactions, an account, the block meta and the slot
 /// itself, each for the filters that ask for it. The bank of a slot has the number of the slot.
-pub fn of_slot(request: &SubscribeRequest, slot: u64) -> Vec<SubscribeUpdate> {
+/// A slot that is cut short has the first transaction only.
+pub fn of_slot(request: &SubscribeRequest, slot: u64, cut_short: bool) -> Vec<SubscribeUpdate> {
     let mut updates = Vec::new();
     let mut push = |filters: Vec<String>, update: &dyn Fn() -> UpdateOneof| {
         if !filters.is_empty() {
@@ -83,19 +87,28 @@ pub fn of_slot(request: &SubscribeRequest, slot: u64) -> Vec<SubscribeUpdate> {
             });
         }
     };
-    push(request.transactions.keys().cloned().collect(), &|| {
-        let mut transaction = SAMPLE[slot as usize % SAMPLE.len()].clone();
-        transaction.signatures[0][..8].copy_from_slice(&slot.to_le_bytes());
-        UpdateOneof::Transaction(SubscribeUpdateTransaction {
-            transaction: Some(SubscribeUpdateTransactionInfo {
-                signature: transaction.signatures[0].clone(),
-                transaction: Some(transaction),
-                ..Default::default()
-            }),
-            slot,
-            bank_id: slot,
-        })
-    });
+    for index in 0..if cut_short { 1 } else { TRANSACTIONS } {
+        push(request.transactions.keys().cloned().collect(), &|| {
+            let number = slot as usize * usize::from(TRANSACTIONS) + usize::from(index);
+            let mut transaction = SAMPLE[number % SAMPLE.len()].clone();
+            let signature = &mut transaction.signatures[0];
+            signature[..8].copy_from_slice(&slot.to_le_bytes());
+            signature[8] = index;
+            UpdateOneof::Transaction(SubscribeUpdateTransaction {
+                transaction: Some(SubscribeUpdateTransactionInfo {
+                    signature: signature.clone(),
+                    transaction: Some(transaction),
+                    index: index.into(),
+                    ..Default::default()
+                }),
+                slot,
+                bank_id: slot,
+            })
+        });
+    }
+    if cut_short {
+        return updates;
+    }
     push(request.accounts.keys().cloned().collect(), &|| {
         UpdateOneof::Account(SubscribeUpdateAccount {
             account: Some(SubscribeUpdateAccountInfo {

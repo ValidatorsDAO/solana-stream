@@ -2,6 +2,7 @@
 //! position, repeat or reorder updates. The same file gives every client the same streams.
 
 use std::{
+    io::Write,
     pin::Pin,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -9,7 +10,7 @@ use std::{
     },
 };
 
-use futures::{stream, Stream, StreamExt};
+use futures::{stream, FutureExt, Stream, StreamExt, TryStreamExt};
 use serde_json::json;
 use solana_stream_sdk::{
     shredstream_proto::{
@@ -23,11 +24,12 @@ use solana_stream_sdk::{
 };
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
-use tonic::{Request, Response, Status, Streaming};
+use tonic::{Code, Request, Response, Status, Streaming};
 
 pub mod case;
 mod updates;
 use case::{Case, Service};
+pub use updates::TRANSACTIONS;
 
 type Updates<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 
@@ -54,32 +56,62 @@ pub async fn play(case: Case, listener: TcpListener) -> Result<(), tonic::transp
         .await
 }
 
+/// Prints a line. A reader that closed the pipe does not stop the server.
+pub fn report(line: &serde_json::Value) {
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
 impl Player {
-    /// The next stream of the case, with one message for each slot from `message`.
+    /// The next stream of the case, with the messages that `messages` makes of a slot. It is
+    /// told whether the stream ends in the middle of that slot.
     fn next<T: Send + 'static>(
         &self,
         from_slot: Option<u64>,
-        filters: serde_json::Value,
-        message: impl Fn(u64) -> Vec<T> + Send + 'static,
-    ) -> Result<Response<Updates<T>>, Status> {
+        addresses: usize,
+        messages: impl Fn(u64, bool) -> Vec<T> + Send + 'static,
+    ) -> Result<Updates<T>, Status> {
         let number = self.subscriptions.fetch_add(1, Ordering::Relaxed);
-        println!(
-            "{}",
-            json!({ "stream": number, "from_slot": from_slot, "filters": filters })
-        );
-        let stream = self
-            .case
-            .streams
-            .get(number)
-            .ok_or_else(|| Status::failed_precondition("the case has no more streams"))?;
-        let slots = stream.slots(from_slot)?;
-        let updates = stream::iter(slots).flat_map(move |slot| stream::iter(message(slot)).map(Ok));
-        Ok(Response::new(match stream.end() {
+        report(&json!({ "stream": number, "from_slot": from_slot, "addresses": addresses }));
+        if let Some(wanted) = self.case.addresses.filter(|wanted| *wanted != addresses) {
+            return Err(Status::invalid_argument(format!(
+                "the case wants {wanted} addresses in the filters, not {addresses}"
+            )));
+        }
+        let stream = self.case.stream(number).clone();
+        let updates = stream::iter(stream.slots(from_slot)?).flat_map(move |slot| {
+            let cut_short = stream.cut_short && slot == stream.until;
+            stream::iter(messages(slot, cut_short)).map(Ok)
+        });
+        Ok(match stream.end {
             None => updates.chain(stream::pending()).boxed(),
-            Some(Ok(())) => updates.boxed(),
-            Some(Err(status)) => updates.chain(stream::iter([Err(status)])).boxed(),
-        }))
+            Some(end) => match end.code() {
+                Code::Ok => updates.boxed(),
+                code => {
+                    let status = Status::new(code, end.message);
+                    updates.chain(stream::iter([Err(status)])).boxed()
+                }
+            },
+        })
     }
+}
+
+/// The first request with a filter. The official clients send an empty one before, and wait
+/// for the answer to it. A server skips those, and pings.
+async fn first_request(
+    requests: &mut Streaming<SubscribeRequest>,
+) -> Result<SubscribeRequest, Status> {
+    while let Some(request) = requests.message().await? {
+        let ping = request.ping;
+        if request
+            != (SubscribeRequest {
+                ping,
+                ..Default::default()
+            })
+        {
+            return Ok(request);
+        }
+    }
+    Err(Status::invalid_argument("the client sent no request"))
 }
 
 #[tonic::async_trait]
@@ -91,14 +123,15 @@ impl ShredstreamProxy for Player {
         request: Request<SubscribeEntriesRequest>,
     ) -> Result<Response<Self::SubscribeEntriesStream>, Status> {
         let accounts = request.get_ref().accounts.values();
-        let filters = json!({ "accounts": accounts.map(|f| f.account.len()).sum::<usize>() });
+        let addresses = accounts.map(|filter| filter.account.len()).sum();
         // A `Vec<Entry>` with nothing in it. The slot says which message this is.
-        self.next(None, filters, |slot| {
+        let updates = self.next(None, addresses, |slot, _| {
             vec![Entry {
                 slot,
                 entries: vec![0; 8],
             }]
-        })
+        })?;
+        Ok(Response::new(updates))
     }
 }
 
@@ -117,18 +150,20 @@ impl Geyser for Player {
         request: Request<Streaming<SubscribeRequest>>,
     ) -> Result<Response<Self::SubscribeStream>, Status> {
         let mut requests = request.into_inner();
-        let Some(request) = requests.message().await? else {
-            return Err(Status::invalid_argument("no request"));
+        let player = self.clone();
+        let updates = async move {
+            let request = first_request(&mut requests).await?;
+            // Read the pings of the client, so that its side stays open.
+            tokio::spawn(async move { while let Ok(Some(_)) = requests.message().await {} });
+            let accounts = request.accounts.values().map(|filter| filter.account.len());
+            let transactions = request.transactions.values();
+            let transactions = transactions.map(|filter| filter.account_include.len());
+            let addresses = accounts.chain(transactions).sum();
+            player.next(request.from_slot, addresses, move |slot, cut_short| {
+                updates::of_slot(&request, slot, cut_short)
+            })
         };
-        // Read the pings of the client, so that its side stays open.
-        tokio::spawn(async move { while let Ok(Some(_)) = requests.message().await {} });
-        let filters = json!({
-            "accounts": request.accounts.values().map(|f| f.account.len()).sum::<usize>(),
-            "transactions": request.transactions.values().map(|f| f.account_include.len()).sum::<usize>(),
-        });
-        self.next(request.from_slot, filters, move |slot| {
-            updates::of_slot(&request, slot)
-        })
+        Ok(Response::new(updates.into_stream().try_flatten().boxed()))
     }
 
     async fn get_slot(
@@ -136,8 +171,7 @@ impl Geyser for Player {
         _: Request<GetSlotRequest>,
     ) -> Result<Response<GetSlotResponse>, Status> {
         let next = self.subscriptions.load(Ordering::Relaxed);
-        let stream = self.case.streams.get(next).or(self.case.streams.last());
-        let slot = stream.map_or(0, |stream| stream.live);
+        let slot = self.case.stream(next).live;
         Ok(Response::new(GetSlotResponse { slot }))
     }
 

@@ -1,5 +1,7 @@
 //! What a case file says. The fields are explained in bench/cases/README.md.
 
+use std::path::Path;
+
 use serde::Deserialize;
 use tonic::{Code, Status};
 
@@ -8,9 +10,8 @@ use tonic::{Code, Status};
 pub struct Case {
     pub about: String,
     pub service: Service,
-    /// How many addresses the client puts in its filter.
-    #[serde(default = "one")]
-    pub addresses: usize,
+    /// How many addresses the client puts in its filters. The server checks it.
+    pub addresses: Option<usize>,
     pub streams: Vec<Stream>,
     pub result: Outcome,
 }
@@ -22,38 +23,41 @@ pub enum Service {
     Shredstream,
 }
 
-/// What one subscription gets. The first subscription gets the first stream, and so on.
+/// What one subscription gets.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stream {
     pub live: u64,
     pub until: u64,
+    #[serde(default)]
+    pub cut_short: bool,
     pub oldest: Option<u64>,
     #[serde(default)]
     pub refuse_position: bool,
-    #[serde(default = "one")]
+    #[serde(default = "once")]
     pub times: usize,
     #[serde(default)]
     pub shuffled: bool,
-    pub then: Then,
+    pub end: Option<End>,
 }
 
-fn one() -> usize {
+fn once() -> usize {
     1
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Then {
-    Silence,
-    Status(String),
+#[serde(deny_unknown_fields)]
+pub struct End {
+    pub status: String,
+    #[serde(default)]
+    pub message: String,
 }
 
 /// What the application should end up with.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Outcome {
-    /// Inclusive ranges of slots, each slot counted once.
+    /// Inclusive ranges of slots that it must have whole.
     pub slots: Vec<[u64; 2]>,
     /// Whether it must hear that updates may be missing.
     pub missed: bool,
@@ -80,26 +84,39 @@ const CODES: [&str; 17] = [
     "UNAUTHENTICATED",
 ];
 
-impl Case {
-    /// Reads a case file.
-    ///
+impl End {
     /// # Panics
-    /// When the file is not a case, or names a status that gRPC does not have.
-    pub fn read(path: impl AsRef<std::path::Path>) -> Self {
+    /// When gRPC has no status of this name.
+    pub fn code(&self) -> Code {
+        let number = CODES.iter().position(|name| *name == self.status);
+        Code::from(number.unwrap_or_else(|| panic!("no gRPC status {}", self.status)) as i32)
+    }
+}
+
+impl Case {
+    /// # Panics
+    /// When the file is not a case.
+    pub fn read(path: impl AsRef<Path>) -> Self {
         let path = path.as_ref();
         let case: Self = serde_json::from_slice(&std::fs::read(path).unwrap())
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        for stream in &case.streams {
-            if let Then::Status(name) = &stream.then {
-                assert!(CODES.contains(&name.as_str()), "no gRPC status {name}");
-            }
-        }
+        assert!(!case.streams.is_empty(), "a case needs a stream");
+        case.streams.iter().flat_map(|s| &s.end).for_each(|end| {
+            end.code();
+        });
         case
+    }
+
+    /// The stream of the subscription with this number, from 0. After the last one, a client
+    /// that subscribes again gets the last one again.
+    pub fn stream(&self, number: usize) -> &Stream {
+        &self.streams[number.min(self.streams.len() - 1)]
     }
 }
 
 impl Stream {
-    /// The slots to send, in order, or the refusal of the position.
+    /// The slots to send, in order, or the refusal of the position. The texts are those of
+    /// the Geyser server.
     pub fn slots(&self, from_slot: Option<u64>) -> Result<Vec<u64>, Status> {
         if let Some(from) = from_slot {
             if self.refuse_position {
@@ -120,17 +137,5 @@ impl Stream {
             slots.chunks_mut(4).for_each(<[u64]>::reverse);
         }
         Ok(slots)
-    }
-
-    /// The error that ends the stream, `Ok` for a clean end, or `None` to stay silent.
-    pub fn end(&self) -> Option<Result<(), Status>> {
-        let Then::Status(name) = &self.then else {
-            return None;
-        };
-        let code = CODES.iter().position(|code| code == name)?;
-        Some(match Code::from(code as i32) {
-            Code::Ok => Ok(()),
-            code => Err(Status::new(code, "the case ends the stream here")),
-        })
     }
 }
