@@ -22,6 +22,9 @@ use tonic::{Code, Status};
 /// replays (150 slots by default, about 60 s).
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The largest update to accept. tonic stops at 4 MiB, and a full block can be larger.
+const MAX_UPDATE_BYTES: usize = 64 * 1024 * 1024;
+
 /// A server can count a connection that went silent until it notices, too.
 const SILENT_CONNECTION_COUNTS: Duration = Duration::from_secs(120);
 
@@ -84,7 +87,8 @@ async fn run_with_idle_timeout(
                         let x_token = x_token.clone();
                         async move {
                             let mut builder =
-                                GeyserGrpcClient::build_from_shared(grpc_endpoint.clone())?;
+                                GeyserGrpcClient::build_from_shared(grpc_endpoint.clone())?
+                                    .max_decoding_message_size(MAX_UPDATE_BYTES);
                             if let Some(token) = x_token {
                                 builder = builder.x_token(Some(token))?;
                             }
@@ -242,6 +246,9 @@ fn update_tracked_slot(update: &GeyserSubscribeUpdate, tracked_slot: &AtomicU64)
         Some(GeyserUpdateOneof::BlockMeta(block_meta)) => Some(block_meta.slot),
         Some(GeyserUpdateOneof::Account(account)) => Some(account.slot),
         Some(GeyserUpdateOneof::Entry(entry)) => Some(entry.slot),
+        Some(GeyserUpdateOneof::TransactionStatus(tx)) => Some(tx.slot),
+        Some(GeyserUpdateOneof::BlockFooter(footer)) => Some(footer.slot),
+        Some(GeyserUpdateOneof::EntryUpdateParent(parent)) => Some(parent.slot),
         _ => None,
     };
 

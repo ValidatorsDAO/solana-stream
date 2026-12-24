@@ -46,6 +46,7 @@ async function measure(run: typeof runGeyser, slow: boolean) {
       ({
         connect: async () => {},
         getVersion: async () => 'bench',
+        getSlot: async () => ({ slot: '1' }),
         subscribeWithReconnect: async () => {
           connected()
           return stream

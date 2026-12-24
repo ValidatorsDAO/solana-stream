@@ -53,8 +53,8 @@ pub enum StreamEvent {
     /// `partial_banks`; the replay from `replay_from_slot` resends the ones at or above it
     /// whole.
     Disconnected(GeyserDisconnected),
-    /// The server no longer has the slot to resume from, so updates may be missing and
-    /// nothing resends them. The stream continues from `replay_from_slot`, or at the live tip
+    /// The server no longer has the slot to resume from, or the stream dropped before it had
+    /// one, so updates may be missing and nothing resends them. The stream continues from `replay_from_slot`, or at the live tip
     /// without one. Load the current state (over RPC, for example), and keep what you load
     /// when a replayed update carries an older slot.
     UpdatesLost {
@@ -93,10 +93,10 @@ async fn run_with_backoff(
     idle_timeout: Duration,
 ) -> anyhow::Result<()> {
     let mut delay = RESUBSCRIBE_DELAY;
-    let mut resume_point = ResumePoint::default();
+    let mut resume_point = ResumePoint::new(request.commitment);
     let mut silent_connection_until = Instant::now();
     loop {
-        let mut saw_updates = false;
+        let mut progress = Progress::default();
         let error = match stream_once(
             &grpc_endpoint,
             x_token.as_deref(),
@@ -105,7 +105,7 @@ async fn run_with_backoff(
             &events_tx,
             reconnect_backoff.clone(),
             idle_timeout,
-            &mut saw_updates,
+            &mut progress,
         )
         .await
         {
@@ -114,7 +114,7 @@ async fn run_with_backoff(
         };
 
         let now = Instant::now();
-        if saw_updates {
+        if progress.saw_updates {
             delay = RESUBSCRIBE_DELAY;
             silent_connection_until = now;
         }
@@ -156,6 +156,8 @@ async fn run_with_backoff(
             error!("Geyser stream failed: {error:#}");
         }
         let replay_from_slot = resume_point.from_slot();
+        // An open stream dropped, and nobody knows where it was.
+        let unknown_position = progress.opened && !had_position;
         // The stream did not report this drop itself (it fell silent, or gave up).
         let partial_banks = resume_point.take_partial_banks();
         if !partial_banks.is_empty() {
@@ -168,7 +170,7 @@ async fn run_with_backoff(
             )
             .await?;
         }
-        if lost.is_some() {
+        if lost.is_some() || unknown_position {
             send_event(&events_tx, StreamEvent::UpdatesLost { replay_from_slot }).await?;
         }
 
@@ -184,6 +186,12 @@ fn oldest_slot(message: &str) -> Option<u64> {
     slot.trim().parse().ok()
 }
 
+#[derive(Default)]
+struct Progress {
+    opened: bool,
+    saw_updates: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn stream_once(
     grpc_endpoint: &str,
@@ -193,7 +201,7 @@ async fn stream_once(
     events_tx: &mpsc::Sender<StreamEvent>,
     reconnect_backoff: GeyserBackoff,
     idle_timeout: Duration,
-    saw_updates: &mut bool,
+    progress: &mut Progress,
 ) -> anyhow::Result<()> {
     let mut builder = tune_geyser_grpc_builder(GeyserGrpcClient::build_from_shared(
         grpc_endpoint.to_string(),
@@ -219,11 +227,22 @@ async fn stream_once(
     let mut request = request.clone();
     if resume_point.from_slot().is_some() {
         request.from_slot = resume_point.from_slot();
+    } else if request.from_slot.is_none() {
+        // A drop before the first update would leave no position. The server knows one; some
+        // servers do not answer this.
+        let commitment = request.commitment.and_then(|c| c.try_into().ok());
+        let answer = timeout(idle_timeout, client.get_slot(commitment))
+            .await
+            .context("asking for the slot took too long")?;
+        if let Ok(answer) = answer {
+            resume_point.on_start(answer.slot);
+        }
     }
     let (mut sink, mut stream) =
         timeout(idle_timeout, client.subscribe_with_reconnect(Some(request)))
             .await
             .context("subscribing took too long")??;
+    progress.opened = true;
 
     while let Some(event) = timeout(idle_timeout, stream.next())
         .await
@@ -246,7 +265,7 @@ async fn stream_once(
                 Some(GeyserUpdateOneof::Pong(_)) => {}
                 _ => {
                     resume_point.on_update(&update, now);
-                    *saw_updates = true;
+                    progress.saw_updates = true;
                     if let Err(err) = events_tx.try_send(StreamEvent::Update(update)) {
                         match err {
                             mpsc::error::TrySendError::Full(_) => {
@@ -265,8 +284,13 @@ async fn stream_once(
                     disconnected.replay_from_slot,
                     disconnected.partial_banks.len()
                 );
-                resume_point.on_disconnected(disconnected.replay_from_slot);
+                let replay_from_slot = disconnected.replay_from_slot;
+                resume_point.on_disconnected(replay_from_slot);
                 send_event(events_tx, StreamEvent::Disconnected(disconnected)).await?;
+                // Within seconds of the start the stream has no position of its own.
+                if replay_from_slot.is_none() {
+                    send_event(events_tx, StreamEvent::UpdatesLost { replay_from_slot }).await?;
+                }
             }
         }
     }
@@ -348,6 +372,8 @@ mod tests {
     struct MockGeyser {
         subscribe_calls: Arc<AtomicUsize>,
         script: Script,
+        /// The answer to `GetSlot`; without one, unary calls are disabled.
+        slot: Option<u64>,
     }
 
     /// Ends a `Subscribe` stream with RESOURCE_EXHAUSTED when the first request that asks
@@ -368,13 +394,17 @@ mod tests {
         }))
     }
 
-    async fn serve(script: Script) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    async fn serve(
+        script: Script,
+        slot: Option<u64>,
+    ) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
         let subscribe_calls = Arc::new(AtomicUsize::new(0));
         let incoming = TcpIncoming::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let addr = incoming.local_addr().unwrap();
         let geyser = MockGeyser {
             subscribe_calls: subscribe_calls.clone(),
             script,
+            slot,
         };
         let server = tokio::spawn(async move {
             let _ = Server::builder()
@@ -449,7 +479,10 @@ mod tests {
             &self,
             _request: Request<GetSlotRequest>,
         ) -> Result<Response<GetSlotResponse>, Status> {
-            unimplemented()
+            match self.slot {
+                Some(slot) => Ok(Response::new(GetSlotResponse { slot })),
+                None => unimplemented(),
+            }
         }
 
         async fn is_blockhash_valid(
@@ -476,7 +509,7 @@ mod tests {
     #[tokio::test]
     async fn resource_exhausted_stops_the_runner_with_the_server_message() {
         let (endpoint, subscribe_calls, server) =
-            serve(Arc::new(reject_with_resource_exhausted)).await;
+            serve(Arc::new(reject_with_resource_exhausted), None).await;
 
         // The stream reconnects twice by itself before it ends with the status.
         const RETRIES: u32 = 2;
@@ -554,26 +587,30 @@ mod tests {
         stream_retries: u32,
         idle_timeout: Duration,
         first_from_slot: Option<u64>,
+        server_slot: Option<u64>,
         answer: fn(usize) -> UpdateStream,
     ) -> (Vec<Option<u64>>, Vec<String>) {
         let from_slots = Arc::new(Mutex::new(Vec::new()));
         let recorded = from_slots.clone();
-        let (endpoint, _calls, server) = serve(Arc::new(move |call, mut requests| {
-            let recorded = recorded.clone();
-            Box::pin(
-                stream::once(async move {
-                    if let Some(Ok(request)) = requests.next().await {
-                        recorded.lock().unwrap().push(request.from_slot);
-                    }
-                    // The answer keeps the request stream open, as a server does.
-                    answer(call).map(move |item| {
-                        let _open = &requests;
-                        item
+        let (endpoint, _calls, server) = serve(
+            Arc::new(move |call, mut requests| {
+                let recorded = recorded.clone();
+                Box::pin(
+                    stream::once(async move {
+                        if let Some(Ok(request)) = requests.next().await {
+                            recorded.lock().unwrap().push(request.from_slot);
+                        }
+                        // The answer keeps the request stream open, as a server does.
+                        answer(call).map(move |item| {
+                            let _open = &requests;
+                            item
+                        })
                     })
-                })
-                .flatten(),
-            )
-        }))
+                    .flatten(),
+                )
+            }),
+            server_slot,
+        )
         .await;
         let (events_tx, mut events_rx) = mpsc::channel(64);
         let runner = tokio::spawn(run_with_backoff(
@@ -631,12 +668,19 @@ mod tests {
     async fn a_lost_position_moves_to_the_oldest_slot_then_to_the_tip_and_the_receiver_is_told() {
         // The request's own from_slot is for the first subscription only.
         let (from_slots, events) =
-            run_until(4, 0, super::IDLE_TIMEOUT, Some(100), |call| match call {
-                0 => Box::pin(stream::iter([account(500), dropped()])),
-                1 => refuse(499, 700),
-                2 => refuse(710, 720),
-                _ => Box::pin(stream::iter([account(900)]).chain(stream::pending())),
-            })
+            run_until(
+                4,
+                0,
+                super::IDLE_TIMEOUT,
+                Some(100),
+                None,
+                |call| match call {
+                    0 => Box::pin(stream::iter([account(500), dropped()])),
+                    1 => refuse(499, 700),
+                    2 => refuse(710, 720),
+                    _ => Box::pin(stream::iter([account(900)]).chain(stream::pending())),
+                },
+            )
             .await;
         assert_eq!(from_slots, [Some(100), Some(499), Some(710), None]);
         assert_eq!(
@@ -652,8 +696,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_drop_before_the_first_update_resumes_from_where_the_chain_was_or_is_told() {
+        let drop_first = |call| -> UpdateStream {
+            match call {
+                0 => Box::pin(stream::iter([dropped()])),
+                _ => Box::pin(stream::pending()),
+            }
+        };
+        let (from_slots, events) =
+            run_until(2, 0, super::IDLE_TIMEOUT, None, Some(1000), drop_first).await;
+        assert_eq!(from_slots, [None, Some(1000)]);
+        assert!(events.is_empty(), "{events:?}");
+
+        let (from_slots, events) =
+            run_until(2, 0, super::IDLE_TIMEOUT, None, None, drop_first).await;
+        assert_eq!(from_slots, [None, None]);
+        assert_eq!(events, ["lost None"]);
+
+        // The stream reconnects by itself, at the tip.
+        let (_, events) = run_until(2, 1, super::IDLE_TIMEOUT, None, Some(1000), drop_first).await;
+        assert_eq!(events, ["disconnected [] None", "lost None"]);
+    }
+
+    #[tokio::test]
+    async fn a_silence_long_after_an_update_does_not_report_its_bank() {
+        let (_, events) = run_until(
+            2,
+            0,
+            Duration::from_millis(400),
+            None,
+            None,
+            |call| match call {
+                0 => {
+                    let pings = stream::iter(0..36).then(|_| async {
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                        update("", UpdateOneof::Ping(SubscribeUpdatePing {}))
+                    });
+                    Box::pin(
+                        stream::iter([account(500)])
+                            .chain(pings)
+                            .chain(stream::pending()),
+                    )
+                }
+                _ => Box::pin(stream::pending()),
+            },
+        )
+        .await;
+        assert_eq!(events, ["update 500"]);
+    }
+
+    #[tokio::test]
     async fn an_update_over_the_size_limit_does_not_give_up_the_position() {
-        let (from_slots, _) = run_until(2, 0, super::IDLE_TIMEOUT, None, |call| match call {
+        let (from_slots, _) = run_until(2, 0, super::IDLE_TIMEOUT, None, None, |call| match call {
             0 => Box::pin(stream::iter([
                 account(500),
                 Err(Status::out_of_range(
@@ -669,8 +763,13 @@ mod tests {
     #[tokio::test]
     async fn a_stream_that_falls_silent_is_replaced_and_pings_alone_keep_it() {
         let started = tokio::time::Instant::now();
-        let (from_slots, events) =
-            run_until(3, 0, Duration::from_millis(400), None, |call| match call {
+        let (from_slots, events) = run_until(
+            3,
+            0,
+            Duration::from_millis(400),
+            None,
+            None,
+            |call| match call {
                 0 => {
                     let pings = stream::iter(0..5).then(|_| async {
                         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -687,8 +786,9 @@ mod tests {
                     "too many streams",
                 ))])),
                 _ => Box::pin(stream::iter([account(500)]).chain(stream::pending())),
-            })
-            .await;
+            },
+        )
+        .await;
         assert_eq!(from_slots, [None, Some(499), Some(499)]);
         assert_eq!(
             events,
@@ -709,7 +809,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_subscription_replays_from_the_slot_the_stream_named() {
         // Filters that match rarely: the last update is long gone, the chain is at 5000.
-        let (from_slots, _) = run_until(3, 1, super::IDLE_TIMEOUT, None, |call| match call {
+        let (from_slots, _) = run_until(3, 1, super::IDLE_TIMEOUT, None, None, |call| match call {
             0 => Box::pin(stream::iter([
                 account(10),
                 update(
@@ -753,7 +853,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_connection_dropped_mid_bank_reaches_the_receiver_as_disconnected() {
-        let (endpoint, _subscribe_calls, server) = serve(Arc::new(drop_mid_bank)).await;
+        let (endpoint, _subscribe_calls, server) = serve(Arc::new(drop_mid_bank), None).await;
         let request = SubscribeRequest {
             accounts: [("accounts".to_string(), Default::default())].into(),
             ..Default::default()
@@ -846,7 +946,7 @@ mod tests {
     async fn bench_reconnect_gap() {
         let mut gaps = Vec::new();
         for _ in 0..20 {
-            let (endpoint, _calls, server) = serve(Arc::new(drop_after_one_slot)).await;
+            let (endpoint, _calls, server) = serve(Arc::new(drop_after_one_slot), None).await;
             let request = SubscribeRequest {
                 slots: [("slots".to_string(), Default::default())].into(),
                 ..Default::default()

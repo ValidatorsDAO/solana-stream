@@ -33,8 +33,8 @@ export type DisconnectedHandler = (
 ) => void | Promise<void>
 
 /**
- * The server no longer has the slot to resume from, so updates may be missing and nothing
- * resends them. The stream continues from `replayFromSlot`, or at the live tip when it is
+ * The server no longer has the slot to resume from, or the stream dropped before it had one,
+ * so updates may be missing and nothing resends them. The stream continues from `replayFromSlot`, or at the live tip when it is
  * null. Load the current state (over RPC, for example), and keep what you load when a
  * replayed update carries an older slot.
  */
@@ -109,7 +109,7 @@ export const runGeyser = async ({
   let lastMetricsDropped = 0
 
   let currentRequest: SubscribeRequest = request
-  const resumePoint = createResumePoint()
+  const resumePoint = createResumePoint(request.commitment)
 
   const enqueueUpdate = (
     event: ReconnectEvent & { type: 'Update' },
@@ -222,6 +222,8 @@ export const runGeyser = async ({
       let sawUpdates = false
       let overflow: Error | undefined
       let silent = false
+      let startsAtTip = false
+      let opened = false
       const watchdog = createIdleWatchdog(idleTimeoutMs)
       watchdog.silence.catch(() => {
         silent = true
@@ -236,6 +238,16 @@ export const runGeyser = async ({
         checkGivenUp()
         const version = await client.getVersion()
         checkGivenUp()
+        // A drop before the first update would leave no position. The server knows one; some
+        // servers do not answer this.
+        if (resumePoint.fromSlot() === null && !currentRequest.fromSlot) {
+          const answer = await client
+            .getSlot(currentRequest.commitment)
+            .catch(() => null)
+          checkGivenUp()
+          if (answer) resumePoint.onStart(Number(answer.slot))
+          startsAtTip = true
+        }
         console.log('version: ', version)
         if (logSubscriptions) {
           console.log('Sending subscription request...')
@@ -243,8 +255,11 @@ export const runGeyser = async ({
         // The server replays only from the first request of a stream (Yellowstone gRPC 17),
         // so the resume point goes into this one. The stream keeps track of it from here on.
         const stream = await client.subscribeWithReconnect(
-          withResumeSlot(currentRequest, resumePoint.fromSlot()),
+          startsAtTip
+            ? currentRequest
+            : withResumeSlot(currentRequest, resumePoint.fromSlot()),
         )
+        opened = true
         // Too late: nobody would read or close it.
         if (silent) stream.destroy()
         return stream
@@ -268,6 +283,13 @@ export const runGeyser = async ({
             )
             resumePoint.onDisconnected(event.replayFromSlot)
             overflow = enqueueControl(event)
+            // Within seconds of the start the stream has no position of its own.
+            if (event.replayFromSlot === null && !overflow) {
+              overflow = enqueueControl({
+                type: 'UpdatesLost',
+                replayFromSlot: null,
+              })
+            }
             if (overflow) stream.destroy(overflow)
             return
           }
@@ -330,6 +352,8 @@ export const runGeyser = async ({
         } else {
           console.error(`Connection failed. Retrying ...`, error)
         }
+        // An open stream dropped, and nobody knows where it was.
+        const unknownPosition = opened && !hadPosition
         // The stream did not report this drop itself (it fell silent, or gave up).
         const partialBanks = resumePoint.takePartialBanks()
         if (partialBanks.length > 0) {
@@ -339,7 +363,7 @@ export const runGeyser = async ({
             replayFromSlot,
           })
         }
-        if (lost && !overflow) {
+        if ((lost || unknownPosition) && !overflow) {
           overflow = enqueueControl({ type: 'UpdatesLost', replayFromSlot })
         }
         if (overflow) throw overflow

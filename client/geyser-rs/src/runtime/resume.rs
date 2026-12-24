@@ -15,6 +15,8 @@ const BANK_COMPLETE: Duration = Duration::from_secs(5);
 /// Follows a stream, to know where a new one continues and what the old one left in part.
 #[derive(Default)]
 pub struct ResumePoint {
+    /// The one of the request: 0 processed, 1 confirmed, 2 finalized.
+    commitment: i32,
     slot: Option<u64>,
     banks: Vec<GeyserBankRef>,
     content_at: Option<Instant>,
@@ -23,9 +25,21 @@ pub struct ResumePoint {
 }
 
 impl ResumePoint {
+    pub fn new(commitment: Option<i32>) -> Self {
+        Self {
+            commitment: commitment.unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
     /// The slot a new subscription replays from, or [`None`] for the live tip.
     pub fn from_slot(&self) -> Option<u64> {
         self.slot
+    }
+
+    /// The slot the chain was at when a stream without a position was opened.
+    pub fn on_start(&mut self, slot: u64) {
+        self.slot = Some(slot);
     }
 
     /// Call for every message, pings included.
@@ -39,9 +53,15 @@ impl ResumePoint {
             Some(GeyserUpdateOneof::Account(account)) => (account.slot, account.bank_id),
             Some(GeyserUpdateOneof::TransactionStatus(tx)) => (tx.slot, Some(tx.bank_id)),
             Some(GeyserUpdateOneof::Entry(entry)) => (entry.slot, Some(entry.bank_id)),
+            // A slot filter can report every status. One ahead of the commitment says nothing
+            // about the content, which is still to come. (The two enums share their first
+            // three values.)
+            Some(GeyserUpdateOneof::Slot(slot)) if slot.status != self.commitment => return,
             Some(GeyserUpdateOneof::Slot(slot)) => (slot.slot, None),
             Some(GeyserUpdateOneof::Block(block)) => (block.slot, None),
             Some(GeyserUpdateOneof::BlockMeta(block_meta)) => (block_meta.slot, None),
+            Some(GeyserUpdateOneof::BlockFooter(footer)) => (footer.slot, None),
+            Some(GeyserUpdateOneof::EntryUpdateParent(parent)) => (parent.slot, None),
             _ => return,
         };
         let resume = self.slot.unwrap_or(0).max(slot.saturating_sub(1));
@@ -122,6 +142,56 @@ mod tests {
         assert_eq!(point.from_slot(), Some(1010));
         point.on_lost(None, at(180));
         assert_eq!(point.from_slot(), None);
+    }
+
+    #[test]
+    fn every_kind_of_update_moves_the_position() {
+        use solana_stream_sdk::yellowstone_grpc_proto::geyser::*;
+        macro_rules! update {
+            ($kind:ident, $message:ident) => {
+                GeyserUpdateOneof::$kind($message {
+                    slot: 500,
+                    ..Default::default()
+                })
+            };
+        }
+        for update in [
+            update!(Account, SubscribeUpdateAccount),
+            update!(Slot, SubscribeUpdateSlot),
+            update!(Transaction, SubscribeUpdateTransaction),
+            update!(TransactionStatus, SubscribeUpdateTransactionStatus),
+            update!(Block, SubscribeUpdateBlock),
+            update!(BlockMeta, SubscribeUpdateBlockMeta),
+            update!(Entry, SubscribeUpdateEntry),
+            update!(BlockFooter, SubscribeUpdateBlockFooter),
+            update!(EntryUpdateParent, SubscribeUpdateEntryUpdateParent),
+        ] {
+            let update = GeyserSubscribeUpdate {
+                update_oneof: Some(update),
+                ..Default::default()
+            };
+            let mut point = ResumePoint::default();
+            point.on_update(&update, Instant::now());
+            assert_eq!(point.from_slot(), Some(499), "{update:?}");
+        }
+    }
+
+    #[test]
+    fn a_slot_status_ahead_of_the_commitment_does_not_move_the_position() {
+        use solana_stream_sdk::yellowstone_grpc_proto::geyser::SubscribeUpdateSlot;
+        let mut point = ResumePoint::new(Some(1));
+        for (slot, status) in [(500, 1), (510, 0)] {
+            let update = GeyserSubscribeUpdate {
+                update_oneof: Some(GeyserUpdateOneof::Slot(SubscribeUpdateSlot {
+                    slot,
+                    status,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            point.on_update(&update, Instant::now());
+        }
+        assert_eq!(point.from_slot(), Some(499));
     }
 
     #[test]

@@ -79,6 +79,9 @@ const fakeClient = (stream: (request: any) => ScriptedStream) =>
   ({
     connect: async () => {},
     getVersion: async () => ({ version: 'test' }),
+    getSlot: async () => {
+      throw new Error('unary calls are disabled')
+    },
     subscribeWithReconnect: async (request: any) => stream(request),
   }) as any
 
@@ -89,6 +92,7 @@ const fakeClient = (stream: (request: any) => ScriptedStream) =>
 const runScript = async (
   streams: Array<() => ScriptedStream>,
   options: Partial<Parameters<typeof runGeyser>[0]> = {},
+  serverSlot?: string,
 ) => {
   const fromSlots: Array<string | undefined> = []
   const seen: string[] = []
@@ -100,12 +104,15 @@ const runScript = async (
       ),
     onUpdatesLost: ({ replayFromSlot }) =>
       void seen.push(`lost:${replayFromSlot}`),
-    createClient: () =>
-      fakeClient((request) => {
+    createClient: () => {
+      const client = fakeClient((request) => {
         fromSlots.push(request.fromSlot)
         const next = streams.shift()
         return next ? next() : new ScriptedStream([], napiResourceExhausted())
-      }),
+      })
+      if (serverSlot) client.getSlot = async () => ({ slot: serverSlot })
+      return client
+    },
     request: REQUEST,
     logSubscriptions: false,
     ...options,
@@ -370,6 +377,49 @@ test('a position the server no longer has moves to the oldest slot it has, then 
   )
   assert.deepEqual(fromSlots, ['100', '499', '710', undefined, '899'])
   assert.deepEqual(seen, ['update:500', 'lost:710', 'lost:null', 'update:900'])
+})
+
+test('a drop before the first update resumes from where the chain was, or is told', async (t) => {
+  t.mock.method(console, 'warn', () => {})
+  t.mock.method(console, 'error', () => {})
+  const drop = () => new ScriptedStream([], napiUnavailable())
+  const known = await runScript([drop], {}, '1000')
+  assert.deepEqual(known.fromSlots, [undefined, '1000'])
+  assert.deepEqual(known.seen, [])
+
+  const unknown = await runScript([drop])
+  assert.deepEqual(unknown.fromSlots, [undefined, undefined])
+  assert.deepEqual(unknown.seen, ['lost:null'])
+
+  // The stream reconnected by itself, at the tip.
+  const early = await runScript(
+    [() => new ScriptedStream([disconnected([])], napiUnavailable())],
+    {},
+    '1000',
+  )
+  assert.deepEqual(early.seen, ['disconnected::null', 'lost:null'])
+})
+
+test('a silence long after an update does not report its bank', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  let clock = 1_000_000
+  t.mock.method(Date, 'now', () => clock)
+  const { fromSlots, seen } = await runScript(
+    [
+      () => {
+        const stream = new ScriptedStream([accountUpdate('500', '7')])
+        setTimeout(() => {
+          clock += 10_000
+          stream.emit('data', { type: 'Update', update: { ping: {} } })
+        }, 50)
+        return stream
+      },
+      () => new ScriptedStream([accountUpdate('600')], napiUnavailable()),
+    ],
+    { idleTimeoutMs: 200 },
+  )
+  assert.deepEqual(fromSlots, [undefined, '499', '599'])
+  assert.deepEqual(seen, ['update:500', 'update:600'])
 })
 
 test('an update over the size limit does not give up the position', async (t) => {

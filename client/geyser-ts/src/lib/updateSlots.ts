@@ -12,10 +12,13 @@ export const getUpdateSlot = (update: any): number | null => {
   return (
     toSlotNumber(update?.transaction?.slot) ??
     toSlotNumber(update?.account?.slot) ??
+    toSlotNumber(update?.transactionStatus?.slot) ??
     toSlotNumber(update?.slot?.slot) ??
     toSlotNumber(update?.block?.slot) ??
     toSlotNumber(update?.blockMeta?.slot) ??
-    toSlotNumber(update?.entry?.slot)
+    toSlotNumber(update?.entry?.slot) ??
+    toSlotNumber(update?.blockFooter?.slot) ??
+    toSlotNumber(update?.entryUpdateParent?.slot)
   )
 }
 

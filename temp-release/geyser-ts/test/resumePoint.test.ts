@@ -23,6 +23,31 @@ test('a position lost once moves to the oldest slot, lost again at once to the t
   assert.equal(point.fromSlot(), null)
 })
 
+test('every kind of update moves the position', () => {
+  for (const kind of [
+    'account',
+    'slot',
+    'transaction',
+    'transactionStatus',
+    'block',
+    'blockMeta',
+    'entry',
+    'blockFooter',
+    'entryUpdateParent',
+  ]) {
+    const point = createResumePoint()
+    point.onUpdate({ [kind]: { slot: '500' } }, 0)
+    assert.equal(point.fromSlot(), '499', kind)
+  }
+})
+
+test('a slot status ahead of the commitment does not move the position', () => {
+  const point = createResumePoint(1)
+  point.onUpdate({ slot: { slot: '500', status: 1 } }, 0)
+  point.onUpdate({ slot: { slot: '510', status: 0 } }, 0)
+  assert.equal(point.fromSlot(), '499')
+})
+
 test('only banks that were still arriving are partial', () => {
   const point = createResumePoint()
   const receive = (slot: string, now: number) => {
