@@ -1,19 +1,14 @@
 import type { SubscribeRequest } from '@/utils/geyser'
 
 /**
- * `request` with `fromSlot` one slot before `lastSeenSlot`, so a new subscription resumes
- * where the last one stopped. A `fromSlot` set in `request` is kept.
+ * `request` with `fromSlot` set to `resumeSlot`, so a new subscription continues where the
+ * last one stopped. Before anything was received (0), `request` keeps its own `fromSlot`.
  */
 export const withResumeSlot = (
   request: SubscribeRequest,
-  lastSeenSlot: number,
-): SubscribeRequest => {
-  const hasFromSlot = request.fromSlot !== undefined && request.fromSlot !== ''
-  if (lastSeenSlot <= 0 || hasFromSlot) {
-    return request
-  }
-  return { ...request, fromSlot: String(Math.max(lastSeenSlot - 1, 0)) }
-}
+  resumeSlot: number,
+): SubscribeRequest =>
+  resumeSlot > 0 ? { ...request, fromSlot: String(resumeSlot) } : request
 
 /** Writes a request (a filter change or a ping) to an open stream. */
 export const writeRequest = (

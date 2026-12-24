@@ -34,12 +34,15 @@ connection:
 - The replay also resends banks you already hold whole: handle duplicates. A replayed bank
   carries only the latest write of each account, so it can have fewer account updates
   than the same bank delivered live, with the same final state.
-- The server keeps a bounded replay window (150 slots by default). An outage longer than
-  that cannot be replayed.
+- The server keeps a bounded replay window (150 slots by default, about a minute). An
+  outage longer than that cannot be replayed: the server answers the `from_slot` with
+  `OUT_OF_RANGE`, and keeps doing so. Subscribe again without it, and load what you missed
+  over RPC. The sample runners do the first and tell your handler, with a `Disconnected`
+  event that names no replay slot.
 - The retry budget is `max_retries` reconnects in a row; a connection that delivers a
   block, block footer or block meta refills it. When it is spent, the stream ends with the
-  last error. Subscribe again, with `from_slot` set from the last slot you saw, as the
-  sample runners do.
+  last error. Subscribe again, with `from_slot` set to the last event's `replay_from_slot`
+  (or from the last slot you saw), as the sample runners do.
 - A request over the server's `max_decoding_message_size` ends each attempt with
   `RESOURCE_EXHAUSTED`. The stream treats that as transient and spends its budget on it
   (about 6 s with the settings below), then ends with the status. Do not subscribe

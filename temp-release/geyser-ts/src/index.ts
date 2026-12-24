@@ -36,9 +36,15 @@ const onUpdate = (update: any) => {
 // The connection dropped while these banks were in flight: you hold part of their content.
 // Drop what you derived from them; the replay resends them whole. A replay also resends
 // banks you already hold whole, so keep your handling idempotent.
-const onDisconnected = ({ partialBanks }: DisconnectedEvent) => {
+const onDisconnected = ({
+  partialBanks,
+  replayFromSlot,
+}: DisconnectedEvent) => {
   for (const bank of partialBanks) {
     receivedTransactions.delete(Number(bank.slot))
+  }
+  if (replayFromSlot === null) {
+    // TODO: Nothing resends the updates in between. Load the current state again here.
   }
 }
 

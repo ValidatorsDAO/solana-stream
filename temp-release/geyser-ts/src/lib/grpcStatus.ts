@@ -6,8 +6,23 @@
 // Error('subscribe stream receive failed') whose `cause` carries tonic's text:
 //   code: 'Some resource has been exhausted', message: "<server message>"
 // @grpc/grpc-js errors carry `code: 8` and `details` instead.
-const TONIC_RESOURCE_EXHAUSTED = "code: 'Some resource has been exhausted'"
-const GRPC_RESOURCE_EXHAUSTED = 8
+interface GrpcStatus {
+  code: number
+  name: string
+  tonic: string
+}
+const RESOURCE_EXHAUSTED: GrpcStatus = {
+  code: 8,
+  name: 'RESOURCE_EXHAUSTED',
+  tonic: "code: 'Some resource has been exhausted'",
+}
+// The server no longer holds the slot that `fromSlot` asks for (it keeps a bounded window,
+// 150 slots by default). The same position gets the same answer from then on.
+const OUT_OF_RANGE: GrpcStatus = {
+  code: 11,
+  name: 'OUT_OF_RANGE',
+  tonic: "code: 'Operation was attempted past the valid range'",
+}
 const QUOTED_MESSAGE = /^, message: ("(?:[^"\\]|\\.)*")/
 
 const unquote = (quoted: string): string => {
@@ -18,8 +33,8 @@ const unquote = (quoted: string): string => {
   }
 }
 
-/** The server's message when `error` is a RESOURCE_EXHAUSTED status, else null. */
-export const resourceExhaustedMessage = (error: unknown): string | null => {
+/** The server's message when `error` carries `status`, else null. */
+const statusMessage = (error: unknown, status: GrpcStatus): string | null => {
   let current: unknown = error
   for (let depth = 0; current != null && depth < 8; depth += 1) {
     const { code, details, message, cause } = current as {
@@ -28,19 +43,22 @@ export const resourceExhaustedMessage = (error: unknown): string | null => {
       message?: unknown
       cause?: unknown
     }
-    if (code === GRPC_RESOURCE_EXHAUSTED || code === 'RESOURCE_EXHAUSTED') {
+    if (code === status.code || code === status.name) {
       return String(details ?? message ?? '')
     }
-    if (
-      typeof message === 'string' &&
-      message.startsWith(TONIC_RESOURCE_EXHAUSTED)
-    ) {
-      const quoted = message
-        .slice(TONIC_RESOURCE_EXHAUSTED.length)
-        .match(QUOTED_MESSAGE)
+    if (typeof message === 'string' && message.startsWith(status.tonic)) {
+      const quoted = message.slice(status.tonic.length).match(QUOTED_MESSAGE)
       return quoted ? unquote(quoted[1]) : message
     }
     current = cause
   }
   return null
 }
+
+/** The server's message when `error` is a RESOURCE_EXHAUSTED status, else null. */
+export const resourceExhaustedMessage = (error: unknown): string | null =>
+  statusMessage(error, RESOURCE_EXHAUSTED)
+
+/** The server's message when `error` is an OUT_OF_RANGE status, else null. */
+export const outOfRangeMessage = (error: unknown): string | null =>
+  statusMessage(error, OUT_OF_RANGE)

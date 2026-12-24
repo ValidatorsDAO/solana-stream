@@ -55,6 +55,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @validators-dao/solana-stream-sdk build
       - run: pnpm --filter @validators-dao/solana-stream-sdk test
+      - run: pnpm --filter @validators-dao/solana-stream-sdk test:packed
       # pnpm pack turns workspace: ranges into the published versions; npm publishes the
       # tarball with trusted publishing (npm 11.5.1 or later) and a provenance statement.
       - name: Pack

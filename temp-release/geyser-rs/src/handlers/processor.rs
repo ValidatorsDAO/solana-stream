@@ -31,4 +31,8 @@ fn handle_disconnect(disconnected: &GeyserDisconnected, transactions_by_slot: &T
     for bank in &disconnected.partial_banks {
         transactions_by_slot.remove(&bank.slot);
     }
+    if disconnected.replay_from_slot.is_none() {
+        // TODO: The stream continues at the live tip, and nothing resends the updates in
+        // between. Load the current state again here.
+    }
 }
