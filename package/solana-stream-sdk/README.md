@@ -32,6 +32,10 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
   <img src="https://storage.slv.dev/PoweredBySolana.svg" alt="Powered By Solana" width="200px" height="95px">
 </a>
 
+## What's New in v4.2.0
+
+- `decodeEntries` decodes the `entries` bytes of a Shreds update into typed objects with one shape for legacy, v0 and v1 transactions. In what `decodeSolanaEntries` returns, `accountKeys` of a legacy or v0 message starts with its length, so `accountKeys[programIdIndex]` is the wrong account. `decodeSolanaEntries` is unchanged; move to `decodeEntries` ([below](#decoding-entries)).
+
 ## What's New in v4.1.0
 
 - `GeyserClient` opens 16 MiB HTTP/2 stream and connection receive windows, with adaptive window sizing off, instead of the upstream defaults ([below](#high-throughput-geyser-grpc-receive-windows)). It takes the same constructor arguments as before, and channel options you pass win.
@@ -191,7 +195,7 @@ Here's a minimal example:
 import {
   ShredsClient,
   ShredsClientCommitmentLevel,
-  // decodeSolanaEntries,
+  // decodeEntries,
 } from '@validators-dao/solana-stream-sdk'
 import 'dotenv/config'
 
@@ -219,7 +223,7 @@ const connect = () => {
       const { slot } = JSON.parse(buffer)
 
       // You can decode entries as needed
-      // const decodedEntries = decodeSolanaEntries(new Uint8Array(entries))
+      // const decodedEntries = decodeEntries(new Uint8Array(entries))
 
       console.log('slot:', slot)
     },
@@ -230,6 +234,28 @@ connect()
 ```
 
 Ensure the environment variable `SHREDS_ENDPOINT` is set correctly.
+
+### Decoding entries
+
+```typescript
+import { bs58, decodeEntries } from '@validators-dao/solana-stream-sdk'
+
+for (const { transactions } of decodeEntries(new Uint8Array(entries))) {
+  for (const { signatures, message } of transactions) {
+    const { accountKeys, instructions } = message
+    for (const { programIdIndex } of instructions) {
+      console.log(
+        bs58.encode(signatures[0]),
+        bs58.encode(accountKeys[programIdIndex]),
+      )
+    }
+  }
+}
+```
+
+Keys, signatures and instruction data are `Uint8Array`. In a version `0` message, an index in `accounts` past the end of `accountKeys` points into the addresses that the lookup tables load, which are not part of the entry.
+
+If you keep `decodeSolanaEntries`, skip the first element of these lists in what it returns: `signatures`, `accounts` and `data` in every version, and `accountKeys`, `instructions`, `addressTableLookups` and the index lists of a lookup in legacy and v0 messages. It is the encoded length, as an array.
 
 ## Features
 
@@ -262,8 +288,9 @@ Ensure the environment variable `SHREDS_ENDPOINT` is set correctly.
 
 ### Utility Exports
 
-- `decodeSolanaEntries`: Function to decode raw Solana shred entry data into structured, human-readable formats.
-- `classifyBlockMarker(payload)`: Returns the Alpenglow block marker kind (`'BlockFooter'`, `'BlockHeader'`, `'UpdateParent'`, `'GenesisCertificate'`, `'Unknown'`) of a raw `entries` payload, or `null` for an entry batch. Call it before `decodeSolanaEntries`, which decodes a marker as an empty list.
+- `decodeEntries(data)`: Decodes raw Solana shred entry data into typed `DecodedEntry` objects.
+- `decodeSolanaEntries`: The native decoder's own output, untyped. Its lists can start with their encoded length ([above](#decoding-entries)).
+- `classifyBlockMarker(payload)`: Returns the Alpenglow block marker kind (`'BlockFooter'`, `'BlockHeader'`, `'UpdateParent'`, `'GenesisCertificate'`, `'Unknown'`) of a raw `entries` payload, or `null` for an entry batch. Call it before `decodeEntries`, which decodes a marker as an empty list.
 
 ## Dependencies
 
