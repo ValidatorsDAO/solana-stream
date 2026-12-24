@@ -33,7 +33,7 @@ pub async fn run_shreds_stream<F, Fut>(
         let started = Instant::now();
         let reason = match stream_once(endpoint, &request, idle_timeout, &mut on_entry).await {
             Ok(()) => "the server ended the stream".to_string(),
-            Err(error) => error.to_string(),
+            Err(error) => describe(error.as_ref()),
         };
         if started.elapsed() > RETRY_MAX {
             delay = RETRY_MIN;
@@ -42,6 +42,20 @@ pub async fn run_shreds_stream<F, Fut>(
         sleep(delay).await;
         delay = (delay * 2).min(RETRY_MAX);
     }
+}
+
+/// The error with its causes: "transport error" alone does not say what went wrong.
+fn describe(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let cause_text = cause.to_string();
+        if !text.ends_with(&cause_text) {
+            text = format!("{text}: {cause_text}");
+        }
+        source = cause.source();
+    }
+    text
 }
 
 async fn stream_once<F, Fut>(

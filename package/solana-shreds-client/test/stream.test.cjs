@@ -79,8 +79,42 @@ test('the end of a stream, and a server that is not there, reach the application
 
   const refused = record(t, 'http://127.0.0.1:1', 1)
   await refused.done
-  assert.match(refused.statuses[0].reason, /Connection error/)
+  assert.match(refused.statuses[0].reason, /Connection error.*refused/i)
   assert.equal(refused.statuses[0].retryInMs, undefined)
+})
+
+test('an argument in the wrong place throws', () => {
+  const client = new ShredsClient('http://127.0.0.1:1')
+  const options = { reconnect: true }
+  assert.throws(
+    () => client.subscribeEntries('{}', () => {}, options),
+    /onStatusCallback must be a function/,
+  )
+  assert.throws(
+    () => client.subscribeEntries('{}', options),
+    /onReceiveCallback must be a function/,
+  )
+})
+
+test('the delay doubles while a server ends every stream at once', async (t) => {
+  const endpoint = await serve((stream) => stream.end())
+  const { done, statuses } = record(t, endpoint, 6, { reconnect: true })
+  await done
+  const delays = statuses.map((status) => status.retryInMs).filter(Boolean)
+  assert.deepEqual(delays, [200, 400, 800])
+})
+
+test('a server that does not answer ends the attempt', async (t) => {
+  const server = require('node:net').createServer(() => {})
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const endpoint = `http://127.0.0.1:${server.address().port}`
+  const { done, statuses } = record(t, endpoint, 1, { idleTimeoutMs: 300 })
+  await done
+  assert.deepEqual(statuses, [
+    { state: 'disconnected', reason: 'no answer for 300ms' },
+  ])
 })
 
 test('with reconnect, it subscribes again', async (t) => {

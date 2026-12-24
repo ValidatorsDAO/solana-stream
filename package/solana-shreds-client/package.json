@@ -28,7 +28,7 @@
     "build:all": "npm-run-all --parallel build:linux:x64 build:linux:arm64 build:mac:arm64 build:mac:x64",
     "build": "pnpm run build:all",
     "build:debug": "napi build",
-    "test": "node --test --test-timeout=10000 test/stream.test.cjs"
+    "test": "node --test --test-timeout=10000 --test-force-exit test/stream.test.cjs"
   },
   "devDependencies": {
     "@napi-rs/cli": "2.18.4",
