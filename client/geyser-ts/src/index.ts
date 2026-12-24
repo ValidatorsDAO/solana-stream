@@ -42,11 +42,18 @@ const onDisconnected = ({ partialBanks }: DisconnectedEvent) => {
   }
 }
 
+// After a long cut the server no longer has the updates you missed, and nothing resends them.
+const onUpdatesLost = () => {
+  // TODO: Load the current state again here, over RPC for example. When an update then
+  // carries an older slot than what you loaded, keep what you loaded.
+}
+
 const main = async () => {
   try {
     await runGeyser({
       onUpdate,
       onDisconnected,
+      onUpdatesLost,
       createClient: createEnvClient,
       request: getSubscribeRequest(),
       ...loadRuntimeConfig(),

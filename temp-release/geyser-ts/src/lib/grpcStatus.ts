@@ -44,3 +44,44 @@ export const resourceExhaustedMessage = (error: unknown): string | null => {
   }
   return null
 }
+
+// How servers refuse a `fromSlot` they cannot replay. The status code differs between them and
+// between their versions, so the words decide. The group is the oldest slot they have.
+const REFUSED_POSITION = [
+  // Yellowstone gRPC, then without a replay window
+  /is not available, last available: (\d+)/,
+  /from_slot is not supported/,
+  // Richat
+  /first available slot: (\d+)/,
+  /failed to get replay position for slot/,
+  /replay `from_slot` available only for/,
+  /blocks are not possible to replay/,
+  // LaserStream. Richat uses this code for a client that reads too slowly, too.
+  /code: 'Unrecoverable data loss or corruption'(?!.*"(lagged|closed)")/,
+]
+
+/** The messages of `error` and its causes, in one line. */
+export const errorText = (error: unknown): string => {
+  const messages: string[] = []
+  let current: any = error
+  for (let depth = 0; current != null && depth < 8; depth += 1) {
+    messages.push(String(current.details ?? current.message ?? current))
+    current = current.cause
+  }
+  return messages.join(': ')
+}
+
+/**
+ * Set when the server cannot replay from the `fromSlot` it was asked for, with the oldest slot
+ * it has when it names one. It gives the same answer from then on.
+ */
+export const refusedPosition = (
+  error: unknown,
+): { oldestSlot: number | null } | null => {
+  const text = errorText(error)
+  for (const words of REFUSED_POSITION) {
+    const match = text.match(words)
+    if (match) return { oldestSlot: match[1] ? Number(match[1]) : null }
+  }
+  return null
+}

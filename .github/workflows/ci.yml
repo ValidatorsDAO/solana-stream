@@ -94,6 +94,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @validators-dao/solana-stream-sdk build
       - run: pnpm --filter @validators-dao/solana-stream-sdk test
+      - name: Install the packed SDK in an empty project
+        run: pnpm --filter @validators-dao/solana-stream-sdk test:packed
       - name: Type-check and test the Geyser sample
         working-directory: client/geyser-ts
         run: |
@@ -219,9 +221,9 @@ jobs:
             (cd "temp-release/$dir" && cargo check --all-targets)
             echo "::endgroup::"
           done
-      - name: Test trade-app read-only position restore
+      - name: Test trade-app read-only position restore and stream runner
         working-directory: temp-release/trade-app
-        run: cargo test --bin trade-app discovery::tests
+        run: cargo test --bin trade-app -- discovery::tests runtime::runner::tests
       # The SDK's part of the shreds-udp-rs starter's graph, resolved from the published
       # crate with the starter's features: no solana-ledger, RocksDB, OpenSSL or bzip2.
       # The starter's other direct dependencies are not checked here.

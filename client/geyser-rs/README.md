@@ -46,10 +46,12 @@ RUST_LOG=info cargo run
 ## What this sample includes (best-practice defaults)
 - Config-driven filters for transactions/accounts/slots/blocks; sample tx filter removes vote/failed tx (bandwidth savings)
 - Ping/Pong handling to keep Yellowstone gRPC connections alive
-- Streams with `subscribe_with_reconnect`: the stream reconnects by itself, replays from the last confirmed slot and sends `GeyserReconnectEvent::Disconnected` with the banks to discard (handled in `src/handlers/processor.rs`)
-- When the stream gives up, subscribes again with `from_slot` based on the last seen slot (resumes from `slot-1`), sent as the first request of the new stream: Yellowstone gRPC 17 replays only that request ([Yellowstone gRPC 17](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/alpenglow.md#yellowstone-grpc-17-agave-44))
+- Streams with `subscribe_with_reconnect`: the stream reconnects by itself, replays from the last confirmed slot and sends `StreamEvent::Disconnected` with the banks to discard (handled in `src/handlers/processor.rs`)
+- When the stream gives up, subscribes again with `from_slot` (the slot the stream named when it dropped, else one before the last seen slot), sent as the first request of the new stream: Yellowstone gRPC 17 replays only that request ([Yellowstone gRPC 17](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/alpenglow.md#yellowstone-grpc-17-agave-44))
+- After a long cut (about a minute), the server no longer has the slot to resume from and refuses it; a server without a replay window always does. The runner then continues from the oldest slot the server has, or at the live tip, and sends `StreamEvent::UpdatesLost`: updates may be missing and nothing resends them, so load the current state again there, over RPC for example
+- Subscribes again when nothing arrived for 30 s, not even the server's ping (every 10 s): a connection can stop delivering without an error (`IDLE_TIMEOUT` in `src/runtime/runner.rs`). With filters that match rarely, the position after such a silence is the last update you received, or the slot the stream started at, so `UpdatesLost` can follow a short one too
 - Exponential reconnect backoff that resets after successful traffic
-- Stops when the server rejects the request with `RESOURCE_EXHAUSTED` (larger than the server's `max_decoding_message_size`): reconnecting would send it again, so the binary exits with status 1 and the server's message. Send a smaller request (fewer accounts, owners or filters)
+- Stops when the server rejects the request with `RESOURCE_EXHAUSTED` (larger than the server's `max_decoding_message_size`), except in the first 2 minutes after a silence, when a limit on streams can still count the old connection: reconnecting would send it again, so the binary exits with status 1 and the server's message. Send a smaller request (fewer accounts, owners or filters)
 - Ingress/processing split via a bounded channel (10_000); slow consumers are warned and updates may be dropped when full
 - Latency monitor using `SOLANA_RPC_ENDPOINT` for blocktime lookups
 
