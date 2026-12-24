@@ -182,9 +182,9 @@ jobs:
         run: |
           cargo test -p solana-stream-bench --bench time --locked
           cargo test -p solana-stream-bench --bench instructions --no-run --locked
-      # solana-ledger would turn it on, and the benchmarks would measure an SDK that its users
-      # do not have.
-      - name: The benchmarks have no SIMD in reed-solomon-erasure
+      # solana-ledger turns on features of shared crates, and the benchmarks would measure an
+      # SDK that its users do not have. This feature tells that it got in.
+      - name: The benchmarks are built without solana-ledger's features
         run: |
           features=$(cargo tree -p solana-stream-bench -e features -i reed-solomon-erasure --locked)
           echo "$features"

@@ -46,13 +46,13 @@ This experiment isolates queueing behind one recovery on loopback. A first-obser
 
 The codec multiplied one byte at a time. It now uses the SIMD instructions of the processor: AVX2 where the processor has it, NEON on ARM64, and the same table lookups as before everywhere else.
 
-| Instructions for 64 mainnet transactions, SHA-256 left out | Before | After |
-| --- | ---: | ---: |
-| Shreds in order | 991,560 | 993,954 |
-| Reordered | 19,061,013 | 5,170,457 |
-| Reordered, one in five missing | 19,044,513 | 5,155,700 |
+| Instructions for 64 mainnet transactions, SHA-256 left out | Before | With AVX2 | Without AVX2 |
+| --- | ---: | ---: | ---: |
+| Shreds in order | 991,560 | 994,842 | 991,191 |
+| Reordered | 19,061,013 | 4,960,690 | 19,183,308 |
+| Reordered, one in five missing | 19,044,513 | 4,928,416 | 19,168,314 |
 
-Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same before and after. These are instructions, not time. [Input, deliveries and how to run it](../bench/README.md)
+Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same in every column. These are instructions, not time, and NEON was not counted. [Input, deliveries and how to run it](../bench/README.md)
 
 ### Transaction watcher
 

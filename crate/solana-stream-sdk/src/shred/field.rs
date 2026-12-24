@@ -1,6 +1,6 @@
 //! The arithmetic of the erasure codec, with the SIMD instructions of the processor.
 //!
-//! `reed-solomon-erasure` looks up one byte at a time. Its own SIMD code is C that is built
+//! `reed-solomon-erasure` looks up one byte at a time, and so does this where there is no SIMD. Its own SIMD code is C that is built
 //! for Haswell, and a binary with it stops on an x86-64 processor without AVX2. Here the
 //! processor is asked when the program runs.
 
@@ -58,8 +58,22 @@ fn mul_add(c: u8, input: &[u8], out: &mut [u8]) {
     assert_eq!(input.len(), out.len());
     let (low, high) = &PRODUCTS[usize::from(c)];
     let done = simd::mul_add(low, high, input, out);
-    for (i, o) in input[done..].iter().zip(&mut out[done..]) {
-        *o ^= low[usize::from(i & 15)] ^ high[usize::from(i >> 4)];
+    mul_add_by_byte(c, &input[done..], &mut out[done..]);
+}
+
+/// The end of a slice, or all of it where there is no SIMD. One lookup for each byte, as in
+/// `reed-solomon-erasure`, and four bytes in a round, without which it takes longer.
+fn mul_add_by_byte(c: u8, input: &[u8], out: &mut [u8]) {
+    let products = &galois_8::MUL_TABLE[usize::from(c)];
+    let (fours, rest) = input.as_chunks::<4>();
+    let (out_fours, out_rest) = out.as_chunks_mut::<4>();
+    for (i, o) in fours.iter().zip(out_fours) {
+        for (i, o) in i.iter().zip(o) {
+            *o ^= products[usize::from(*i)];
+        }
+    }
+    for (i, o) in rest.iter().zip(out_rest) {
+        *o ^= products[usize::from(*i)];
     }
 }
 
@@ -139,16 +153,18 @@ mod tests {
     fn a_slice_gives_the_same_bytes_as_one_byte_at_a_time() {
         let input: Vec<u8> = (0..300u32).map(|i| (i * 167 + i / 256) as u8).collect();
         let before: Vec<u8> = (0..300u32).map(|i| (i * 91 + 5) as u8).collect();
-        for c in 0..=255 {
-            // Every place in a register that the slice can end at, and one that it starts at.
-            for (from, to) in (0..=99).map(|to| (0, to)).chain([(1, 300)]) {
-                let mut out = before.clone();
-                mul_add(c, &input[from..to], &mut out[from..to]);
-                for at in 0..300 {
-                    let product = galois_8::mul(c, input[at]);
-                    let changed = (from..to).contains(&at);
-                    let expected = before[at] ^ if changed { product } else { 0 };
-                    assert_eq!(out[at], expected, "{c} * [{from}..{to}] at {at}");
+        for mul_add in [mul_add, mul_add_by_byte] {
+            for c in 0..=255 {
+                // Every place in a register that the slice can end at, and one that it starts at.
+                for (from, to) in (0..=99).map(|to| (0, to)).chain([(1, 300)]) {
+                    let mut out = before.clone();
+                    mul_add(c, &input[from..to], &mut out[from..to]);
+                    for at in 0..300 {
+                        let product = galois_8::mul(c, input[at]);
+                        let changed = (from..to).contains(&at);
+                        let expected = before[at] ^ if changed { product } else { 0 };
+                        assert_eq!(out[at], expected, "{c} * [{from}..{to}] at {at}");
+                    }
                 }
             }
         }
