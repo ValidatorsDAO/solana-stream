@@ -1,4 +1,4 @@
-// Loopback Shredstream -> native addon -> existing JavaScript JSON callback.
+// Loopback Shredstream -> native addon -> the bytes of the entries in JavaScript.
 // node bench/stream.cjs /absolute/path/to/addon.node [bytes] [messages] [burst] [binary]
 // `binary` measures subscribeEntriesBinary. What an application does with the update is in
 // both: with JSON, it has to parse the text to get at the bytes.

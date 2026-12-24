@@ -113,6 +113,11 @@ test('subscribeEntriesBinary hands over the bytes, and the rest works as with JS
     { slot: 1, entries: new Uint8Array(0) },
   ])
   assert.deepEqual(statuses, [connected, ended])
+  // The bytes are in memory of JavaScript: a buffer on loan could not move to a thread, and
+  // a worker that ends with messages in the queue would leave them behind.
+  const [{ entries: arrived }] = updates
+  const moved = structuredClone(arrived, { transfer: [arrived.buffer] })
+  assert.deepStrictEqual(moved, new Uint8Array(entries))
 })
 
 test('an argument in the wrong place throws', () => {

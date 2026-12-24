@@ -114,9 +114,11 @@ Without the last two arguments, a stream that ends only writes a line to stderr,
 
 ### The bytes instead of JSON
 
-From 2.2.0. `subscribeEntriesBinary` takes the same arguments as `subscribeEntries`. Its callback gets `{ slot, entries }`, where `entries` is a `Uint8Array` with the bytes that arrived, ready for `decodeEntries`:
+From 2.2.0. `subscribeEntriesBinary` takes the same arguments as `subscribeEntries`. Its callback gets `{ slot, entries }`, where `entries` is a `Uint8Array` with the bytes that arrived. `decodeEntries` is in the TypeScript SDK from 4.2.0:
 
 ```typescript
+import { decodeEntries } from '@validators-dao/solana-stream-sdk'
+
 const stream = new ShredsClient(endpoint).subscribeEntriesBinary(
   JSON.stringify(request),
   (error, update) => {
