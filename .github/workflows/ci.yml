@@ -178,8 +178,17 @@ jobs:
           cargo --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
-      - name: Run each benchmark once, to see that it still works
-        run: cargo test -p solana-stream-bench --bench time --locked
+      - name: Run each time benchmark once, and build the others
+        run: |
+          cargo test -p solana-stream-bench --bench time --locked
+          cargo test -p solana-stream-bench --bench instructions --no-run --locked
+      # solana-ledger would turn it on, and the benchmarks would measure an SDK that its users
+      # do not have.
+      - name: The benchmarks have no SIMD in reed-solomon-erasure
+        run: |
+          features=$(cargo tree -p solana-stream-bench -e features -i reed-solomon-erasure --locked)
+          echo "$features"
+          [[ "$features" == reed-solomon-erasure* && "$features" != *simd-accel* ]]
       # The SDK's udp tests (the shred decoder against solana-ledger) on their own: in the
       # workspace run they depend on a client enabling `udp`.
       - name: SDK tests with the udp feature

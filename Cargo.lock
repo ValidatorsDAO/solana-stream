@@ -7530,13 +7530,21 @@ version = "0.0.0"
 dependencies = [
  "criterion",
  "gungraun",
- "solana-hash",
- "solana-keypair",
- "solana-ledger",
  "solana-message",
  "solana-stream-sdk",
  "solana-transaction",
  "tokio",
+]
+
+[[package]]
+name = "solana-stream-bench-shreds"
+version = "0.0.0"
+dependencies = [
+ "solana-hash",
+ "solana-keypair",
+ "solana-ledger",
+ "solana-stream-bench",
+ "solana-stream-sdk",
 ]
 
 [[package]]
