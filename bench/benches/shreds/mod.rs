@@ -5,6 +5,7 @@ use std::{net::Ipv4Addr, time::Instant};
 use solana_hash::Hash;
 use solana_keypair::Keypair;
 use solana_ledger::shred::{ProcessShredsStats, Shredder};
+use solana_stream_bench::messages;
 use solana_stream_sdk::{
     decode_entries, deshred_shreds_to_entries,
     shreds_udp::{
@@ -27,6 +28,7 @@ pub enum Delivery {
 }
 
 impl Delivery {
+    #[allow(dead_code)] // Not every target that has this file goes through all of them.
     pub const ALL: [Self; 3] = [Self::Ordered, Self::Reordered, Self::Lossy];
 }
 
@@ -48,7 +50,7 @@ impl Random {
 pub fn datagrams(input: &[u8], delivery: Delivery) -> Vec<UdpDatagram> {
     let leader = Keypair::new_from_array([7; 32]);
     let shredder = Shredder::new(SLOT, SLOT - 1, 0, 1).unwrap();
-    let mut messages = crate::messages(input).peekable();
+    let mut messages = messages(input).peekable();
     let (mut root, mut next_data, mut next_code) = (Hash::default(), 0, 0);
     let mut shreds = Vec::new();
     while let Some(message) = messages.next() {
