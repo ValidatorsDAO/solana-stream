@@ -4,6 +4,8 @@
 //! for Haswell, and a binary with it stops on an x86-64 processor without AVX2. Here the
 //! processor is asked when the program runs.
 
+use std::sync::LazyLock;
+
 use reed_solomon_erasure::galois_8;
 
 /// GF(2^8) as `reed-solomon-erasure` defines it. Only the work on slices differs.
@@ -44,14 +46,18 @@ impl reed_solomon_erasure::Field for Field {
     }
 }
 
+/// For each constant, its products with the 16 values of the low half of a byte and of the high
+/// half. A product with the byte is the xor of the two. One instruction looks up 16 or 32.
+static PRODUCTS: LazyLock<[([u8; 16], [u8; 16]); 256]> = LazyLock::new(|| {
+    let row = |c, shift| std::array::from_fn(|half| galois_8::mul(c, (half as u8) << shift));
+    std::array::from_fn(|c| (row(c as u8, 0), row(c as u8, 4)))
+});
+
 /// `out[i] ^= c * input[i]`
 fn mul_add(c: u8, input: &[u8], out: &mut [u8]) {
     assert_eq!(input.len(), out.len());
-    // A product is the xor of the products of the two halves of a byte, which have 16 values
-    // each. One instruction looks up 16 or 32 of them.
-    let low = std::array::from_fn(|half| galois_8::mul(c, half as u8));
-    let high = std::array::from_fn(|half| galois_8::mul(c, (half as u8) << 4));
-    let done = simd::mul_add(&low, &high, input, out);
+    let (low, high) = &PRODUCTS[usize::from(c)];
+    let done = simd::mul_add(low, high, input, out);
     for (i, o) in input[done..].iter().zip(&mut out[done..]) {
         *o ^= low[usize::from(i & 15)] ^ high[usize::from(i >> 4)];
     }

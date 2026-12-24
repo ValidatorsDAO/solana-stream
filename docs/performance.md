@@ -42,6 +42,18 @@ Both modes delivered the **following healthy transaction** in 2,048/2,048 bursts
 
 This experiment isolates queueing behind one recovery on loopback. A first-observation win rate requires comparing signature timestamps across competing feeds. Run the same comparison on your deployment hardware with `cargo test --release --locked -p solana-stream-sdk --features udp --test udp_recovery_modes -- --ignored --nocapture`. [Runner output](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46882740082/job/143465789446) · [Choosing a receiver mode](udp-shreds.md#choose-a-recovery-mode)
 
+### The repair itself
+
+The codec multiplied one byte at a time. It now uses the SIMD instructions of the processor: AVX2 where the processor has it, NEON on ARM64, and the same table lookups as before everywhere else.
+
+| Instructions for 64 mainnet transactions, SHA-256 left out | Before | After |
+| --- | ---: | ---: |
+| Shreds in order | 991,560 | 993,954 |
+| Reordered | 19,061,013 | 5,170,457 |
+| Reordered, one in five missing | 19,044,513 | 5,155,700 |
+
+Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same before and after. These are instructions, not time. [Input, deliveries and how to run it](../bench/README.md)
+
 ### Transaction watcher
 
 The built-in Pump.fun mint finder used Base58 formatting to test whether a candidate mint was the System Program address. Comparing the binary public keys removes that conversion. The same code path now recognizes the canonical Token-2022 program ID. Custom mint finders retain their callback behavior.
@@ -89,7 +101,7 @@ Receive-window tuning does not override server limits, prevent UDP packet loss, 
 | Yellowstone transport | Retain separate 16 MiB connection and stream windows and existing caller overrides. A larger receive window or compression would need a same-provider comparison under the target RTT and stream mix. |
 | Reconnect and replay | A replay may resend transactions. The TypeScript starter awaits asynchronous invalidations in stream order. Applications own idempotency, fork rollback and the handling of data dropped under sustained overload. |
 | Entry decoding at the JS boundary | The native decoder borrows its input Buffer and returns the existing JSON shape, including decimal-string v1 priority fees. Synchronous decoding and JS object creation still cost event-loop time. A new binary or worker API needs its own ownership and cancellation contract. |
-| Rust code generation | Keep portable release settings and existing library implementations. No additional target-specific CPU requirements or production unsafe code were needed for the measured changes. |
+| Rust code generation | Keep portable release settings and existing library implementations. The one exception is the multiplication in the repair of shreds, which asks the processor for AVX2 when it runs and needs `unsafe` for the SIMD loads and stores. No processor is required to have it. |
 
 ## Rust UDP dependencies in v5
 
