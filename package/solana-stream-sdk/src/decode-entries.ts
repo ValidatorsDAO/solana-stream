@@ -198,7 +198,12 @@ const readV1 = (reader: Reader): DecodedTransaction => {
 }
 
 const readTransaction = (reader: Reader): DecodedTransaction => {
-  if (reader.peek() === V1) return readV1(reader)
+  const first = reader.peek()
+  if (first === V1) return readV1(reader)
+  // This bit makes it a version, so a number of signatures cannot have it.
+  if (first & VERSION_BIT) {
+    throw new Error(`Unknown transaction version ${first - VERSION_BIT}`)
+  }
   const signatures = reader.list(reader.length(), () => reader.bytes(SIGNATURE))
   const versioned = (reader.peek() & VERSION_BIT) !== 0
   if (versioned) {
@@ -239,6 +244,9 @@ const readTransaction = (reader: Reader): DecodedTransaction => {
  * `classifyBlockMarker` tells one from an empty batch. Throws when `data` is neither.
  */
 export const decodeEntries = (data: Uint8Array): DecodedEntry[] => {
+  if (!ArrayBuffer.isView(data)) {
+    throw new TypeError('decodeEntries takes a Uint8Array')
+  }
   // Not the Buffer that `data` can be: its `slice` does not copy.
   const reader = new Reader(
     new Uint8Array(data.buffer, data.byteOffset, data.length),

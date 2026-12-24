@@ -67,13 +67,17 @@ const compare = (data, damage) => {
 }
 
 const wire = readFileSync(0)
+// Bytes after the entries are allowed. With them, a wrong length finds something to read.
+const tail = Buffer.alloc(9_000, 1)
 compare(wire, 'none')
+compare(Buffer.concat([wire, tail]), 'tail')
 for (let at = 0; at < wire.length; at++) {
   compare(wire.subarray(0, at), `cut at ${at}`)
   for (const bit of [0x01, 0x80]) {
     const damaged = Buffer.from(wire)
     damaged[at] ^= bit
     compare(damaged, `bit ${bit} at ${at}`)
+    compare(Buffer.concat([damaged, tail]), `bit ${bit} at ${at}, tail`)
   }
   // Where this byte is the length of a list, the same length in one byte more than it needs.
   const longer = [
@@ -85,6 +89,28 @@ for (let at = 0; at < wire.length; at++) {
     Buffer.concat(longer.map((part) => Buffer.from(part))),
     `longer at ${at}`,
   )
+}
+
+// Every way a transaction can start. The first one comes after the count of entries, the
+// num_hashes and hash of the entry, and the count of its transactions.
+const FIRST = 8 + 8 + 32 + 8
+for (let start = 0; start < 256; start++) {
+  for (const next of [0, 1]) {
+    const damaged = Buffer.concat([wire, tail])
+    damaged.set([start, next], FIRST)
+    compare(damaged, `transaction starts with ${start} ${next}`)
+  }
+}
+// The longest list has 65,535 items. One more, written in three bytes, is not a length.
+for (const length of [
+  [0xff, 0xff, 3],
+  [0x80, 0x80, 4],
+]) {
+  // The data of the first instruction: 200 bytes, a length in two bytes.
+  const at = wire.indexOf(Buffer.from([200, 1, 7, 7]))
+  const long = Buffer.alloc(70_000, 1)
+  const parts = [wire.subarray(0, at), Buffer.from(length), long]
+  compare(Buffer.concat(parts), `data length ${length}`)
 }
 
 // What decodeEntries returns does not change when the caller reuses the buffer.
