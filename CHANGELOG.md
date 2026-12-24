@@ -14,7 +14,7 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moves to the published SDK 5.0.0: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` move to the published SDK 5.0.0 (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and keep it at `=4.4.1`, the version the SDK pins.)
-- `client/shreds-rs`'s README names SDK 5.0, which it builds against in this workspace (it said 4.0). The repository README has a "What's New in v5.0.0 (Rust)" section, says the 16 MiB gRPC windows are in crates.io 5.0.0 and not yet on npm, and its `ShredstreamClient` example targets 5.0.0.
+- `client/shreds-rs`'s README names SDK 5.0, which it builds against in this workspace (it said 4.0). The repository README has a "What's New in v5.0.0 (Rust)" section, and its `ShredstreamClient` example targets 5.0.0.
 
 ## TypeScript SDK 4.1.0 - 2026-12-24
 

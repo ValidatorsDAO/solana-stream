@@ -4,5 +4,3 @@
 # platform package without its install script, so the script stays off.
 allowBuilds:
   esbuild: false
-minimumReleaseAgeExclude:
-  - '@validators-dao/solana-stream-sdk@4.1.0'
