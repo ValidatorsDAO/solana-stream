@@ -243,3 +243,41 @@ test('subscribeShreds delivers entries, tells why a stream ended, reconnects and
     },
   )
 })
+
+test('GeyserClient has its types with module nodenext and with a bundler', () => {
+  fs.writeFileSync(
+    path.join(project, 'types.ts'),
+    `import { GeyserClient } from '@validators-dao/solana-stream-sdk'
+     const stream = await new GeyserClient('http://localhost').subscribe()
+     stream.on('data', (update) => { const slot: string | undefined = update.slot?.slot; void slot })`,
+  )
+  // A project can have this line to get past the error of 4.1.0. The types are any then.
+  fs.writeFileSync(
+    path.join(project, 'workaround.d.ts'),
+    `declare module '@triton-one/yellowstone-grpc'`,
+  )
+  fs.writeFileSync(
+    path.join(project, 'worked-around.ts'),
+    `/// <reference path="./workaround.d.ts" />
+     import { GeyserClient } from '@validators-dao/solana-stream-sdk'
+     const stream = await new GeyserClient('http://localhost').subscribe()
+     stream.on('data', (update: any) => void update.slot)`,
+  )
+  const typeRoots = path.resolve(
+    require.resolve('@types/node/package.json'),
+    '../..',
+  )
+  for (const file of ['types.ts', 'worked-around.ts']) {
+    for (const mode of [
+      ['nodenext'],
+      ['esnext', '--moduleResolution', 'bundler'],
+    ]) {
+      run(process.execPath, [
+        require.resolve('typescript/lib/tsc.js'),
+        ...['--noEmit', '--strict', '--skipLibCheck', '--target', 'es2024'],
+        ...['--typeRoots', typeRoots, '--types', 'node'],
+        ...['--module', ...mode, file],
+      ])
+    }
+  }
+})

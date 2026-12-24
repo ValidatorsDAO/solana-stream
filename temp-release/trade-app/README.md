@@ -342,7 +342,7 @@ With `POSITION_DISCOVERY_URL` unset, the template enumerates via `getTokenAccoun
 
 ## Requirements
 
-- **Rust** (stable, 2021 edition)
+- **Rust** 1.99.1 or later
 - **Solana Geyser gRPC** endpoint
 - **Solana RPC** endpoint (read + send)
 - **Redis** (optional, for persistence)

@@ -185,14 +185,15 @@ enough for bindgen (only the `udp` feature needs it).
 
 `slv bot init` copies `temp-release/<template>/` from the `main` branch, and those
 starters install the published packages. They used 4.0.0 (published on 2026-11-06) when
-this guide was written. The Rust starters have since moved to 5.x (see
-[migration-v5.md](migration-v5.md)) and the TypeScript ones to 4.1.0. CI checks each starter
+this guide was written. The Rust starters have since moved to 6.0.0 (see
+[migration-v5.md](migration-v5.md) and [migration-v6.md](migration-v6.md)) and the TypeScript
+ones to 4.1.0. CI checks each starter
 against what it names.
 
 - `geyser-rs`, `geyser-ts`: the same code as `client/geyser-rs` and `client/geyser-ts`.
 - `shreds-udp-rs`: enables `udp`. On 4.0 it carried the rust-rocksdb
-  `[patch.crates-io]` lines; on 5.0 it needs none.
-- `trade-app`: the published SDK (4.0 then, 5.0 now), but its own runner. It trades at processed commitment without
+  `[patch.crates-io]` lines; since 5.0 it needs none.
+- `trade-app`: the published SDK (4.0 then, 6.0 now), but its own runner. It trades at processed commitment without
   de-duplication, and the 4.0 runner replays from the last confirmed slot after each
   reconnect, which would resend recent pool creations. Add de-duplication before you
   switch it to `subscribe_with_reconnect`.

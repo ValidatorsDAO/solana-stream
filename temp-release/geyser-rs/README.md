@@ -29,6 +29,8 @@ Resilient Geyser gRPC sample using the [solana-stream-sdk](https://github.com/Va
 
 ## Quick start
 
+Requires Rust 1.99.1 or later.
+
 1) `cd temp-release/geyser-rs`
 2) Provide env:
 ```env
