@@ -36,29 +36,27 @@ All four are representable on the wire. The Rust Shreds entry decoder, UDP
 reassembly, program and authority watches, and Node native entry decoder are
 tested at all four sizes, including the boundary input rejected by every bank.
 The released native decoder 2.5.0 also passed on Node 24, Darwin arm64.
-The Rust SDK's public message and transaction types remain on 5.x. Calling
-their v1 sanitization API, including through
-`VersionedTransaction::verify_and_hash_message`, applies its 64-address maximum.
-The boundary tests verify the Ed25519 signature over the serialized message
-independently. Use a
-validator with the target bank feature set to assess execution validity.
+In Rust SDK 5.x, `VersionedTransaction::verify_and_hash_message` rejects a v1
+transaction with more than 64 addresses. Rust SDK 6.0 uses `solana-message` 6,
+which accepts all four rows: it checks what the wire format can hold and leaves
+the limit to the bank. Use a validator with the target bank feature set to
+assess execution validity. [6.0 migration](migration-v6.md#a-check-that-now-accepts-more)
 
 ### Yellowstone wire compatibility
 
-| Component | SDK / earlier server | Agave 4.5 release candidate |
+| Component | SDK 5.2.1 / earlier server | Agave 4.5 release candidate |
 | --- | --- | --- |
 | Validator / Yellowstone server | 4.4.2 / 17.0.3 | 4.5.0-rc.1 / 18.0.0-rc5 |
 | Yellowstone Rust client / proto in server tag | 17.0.0 / 14.0.1 | 17.0.0 / 15.0.0-rc1 |
 | Node client version in server tag | 10.0.0 | 10.0.0 |
 | Entry / message / transaction in SDK lockfile vs RC | 4.4.2 / 5.1.0 / 5.1.0 | 4.5.0-rc.1 / 6.0.0 / 6.0.0 |
 
-Rust SDK 5.2.1 pins the Agave 4.4.2 stable patch. Rust SDK 5.2.0
-was built with 4.4.1. The upstream patch kept the Entry and shred wire
-implementations and the companion message and transaction majors. The UDP
-differential suite uses `solana-ledger` 4.4.2 as a development dependency.
+Rust SDK 6.0 pins the Agave 4.5.2 crates, with message and transaction 6.
+Rust SDK 5.2.1 pins 4.4.2, with message and transaction 5. The UDP
+differential suite uses `solana-ledger` 4.5.2 as a development dependency.
 The signed 4.4.2 and 4.5-rc.1 captures still exercise the receiver across the
 rollout. Projects with their own exact Agave pins should align them when
-upgrading the SDK. [Tagged upstream changes](https://github.com/anza-xyz/agave/compare/v4.4.1...v4.4.2)
+upgrading the SDK. [Tagged upstream changes](https://github.com/anza-xyz/agave/compare/v4.4.2...v4.5.2)
 
 The two server schemas differ in two additions. Older clients skip optional
 `SubscribeUpdateAccountInfo.txn_index` (field 9). Reward type 7
