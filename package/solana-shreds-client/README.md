@@ -122,7 +122,7 @@ current host. Linux and macOS binaries are supported on x64 and ARM64.
 ```bash
 pnpm install --frozen-lockfile
 cd package/solana-shreds-client
-pnpm exec napi build --platform --release --output-dir dist
+pnpm build:host
 node bench/stream.cjs ./dist 256 64 8
 ```
 

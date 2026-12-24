@@ -27,10 +27,11 @@ env.CARGO_BUILD_JOBS ??= '4'
 const result = spawnSync(
   'napi',
   [
-    ...['build', '--platform', '--release', '--cross-compile'],
+    ...['build', '--platform', '--release', '--no-js', '--cross-compile'],
     ...['--target', `${target}.2.17`, '--output-dir', 'dist'],
   ],
   { env, stdio: 'inherit' },
 )
 if (result.error) throw result.error
 process.exitCode = result.status ?? 1
+if (result.status === 0) await import('./write-native-loader.mjs')

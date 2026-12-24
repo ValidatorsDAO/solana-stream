@@ -7,6 +7,7 @@ on:
       - '.github/workflows/native-shreds.yml'
       - 'package/solana-shreds-client/**'
       - 'scripts/native-build-receipt.sh'
+      - 'scripts/write-native-loader.mjs'
       - 'crate/solana-stream-sdk/**'
       - 'Cargo.toml'
       - 'pnpm-lock.yaml'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/native-shreds.yml'
       - 'package/solana-shreds-client/**'
       - 'scripts/native-build-receipt.sh'
+      - 'scripts/write-native-loader.mjs'
       - 'crate/solana-stream-sdk/**'
       - 'Cargo.toml'
       - 'pnpm-lock.yaml'
@@ -55,11 +57,11 @@ jobs:
         run: |
           receipt="$RUNNER_TEMP/shreds-host/dependencies"
           bash ../../scripts/native-build-receipt.sh resolve "$receipt" release
-          pnpm exec napi build --platform --release --output-dir dist
+          pnpm build:host
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux ]]; then
             # Reuse the native build's JS/types and resolved lockfile. Build the binary
-            # against glibc 2.17 with GNU ld, which on ARM64 supports rustc's Cortex-A53
-            # erratum fix.
+            # against glibc 2.17. On ARM64 this links with GNU ld, which supports rustc's
+            # Cortex-A53 erratum fix.
             case "$(uname -m)" in
               x86_64) platform=linux-x64-gnu image=manylinux2014_x86_64@sha256:f3ba30ce0e39cd5ace96fe94e47cb9c4218e99eb1bb51610ae7a13554759d6cd ;;
               aarch64) platform=linux-arm64-gnu image=manylinux2014_aarch64@sha256:d89ab181c09f5a25372e3c4afa0e2d08e17f0a9feb5d94d94194b5fd9f5dcace ;;
