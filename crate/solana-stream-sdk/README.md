@@ -1,6 +1,7 @@
 > Alpenglow has been active on Solana mainnet-beta since epoch 1064 (2026-10-21). It adds block markers to entry streams and changes the Yellowstone protocol. SDK 3.0.0 supports it — see the [Alpenglow migration guide](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/alpenglow.md).
 > **4.0** moves to the Yellowstone gRPC 17 clients and the Agave 4.4 crates, and makes the reconnecting subscription (`subscribe_with_reconnect` / `subscribeWithReconnect`) the recommended way to stream Geyser updates. See the [4.0 migration guide](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/migration-v4.md).
 > **5.0** decodes UDP shreds itself: the `udp` feature no longer builds `solana-ledger`, RocksDB, OpenSSL or bzip2, and needs no `[patch]`. Its shred type is now `solana_stream_sdk::shred::Shred`; see the [CHANGELOG](https://github.com/ValidatorsDAO/solana-stream/blob/main/CHANGELOG.md).
+> **6.0** moves to the Agave 4.5.2 crates (`solana-transaction` and `solana-message` 6) and needs Rust 1.99.1. See the [6.0 migration guide](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/migration-v6.md).
 
 > Transaction v1 is live on Solana mainnet (since epoch 1035, 2026-09-15). SDK 2.0.0 and later / entry decoder 2.5.0 decode it — see the [migration guide](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/transaction-v1.md).
 
@@ -89,7 +90,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-solana-stream-sdk = "5.2.1"
+solana-stream-sdk = "6.0.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 dotenvy = "0.15"  # Optional: for loading environment variables from .env files
 ```
@@ -99,12 +100,12 @@ UDP shreds (`UdpShredReceiver`, `deshred_shreds_to_component`, …) and the shre
 
 ```toml
 [dependencies]
-solana-stream-sdk = { version = "5.2.1", features = ["udp"] }
+solana-stream-sdk = { version = "6.0.0", features = ["udp"] }
 ```
 
-Since 5.0 the SDK decodes shreds itself: the Merkle shreds Agave 4.4.1 sends, with the
+Since 5.0 the SDK decodes shreds itself: the Merkle shreds Agave sends, with the
 checks Agave's `sanitize` makes, the Merkle root, the leader's signature and deshredding,
-tested against `solana-ledger` 4.4.2 on the same bytes. The feature builds neither
+tested against `solana-ledger` 4.5.2 on the same bytes. The feature builds neither
 `solana-ledger` nor RocksDB, OpenSSL or bzip2, so it needs no `[patch.crates-io]` and no
 libclang. To drop shreds the slot's leader did not sign:
 
@@ -492,7 +493,7 @@ For convenience, the following types are re-exported:
 
 ## Requirements
 
-- Rust 1.98.1 or later
+- Rust 1.99.1 or later
 - Tokio runtime for async operations
 
 ## ⚠️ Experimental Filtering Feature Notice

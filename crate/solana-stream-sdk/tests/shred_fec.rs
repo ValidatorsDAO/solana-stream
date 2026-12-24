@@ -5,7 +5,7 @@ use std::time::Instant;
 use solana_entry::{block_component::BlockComponent, entry::Entry};
 use solana_hash::Hash;
 use solana_keypair::Keypair;
-use solana_ledger::shred::{ProcessShredsStats, ReedSolomonCache, Shredder};
+use solana_ledger::shred::{ProcessShredsStats, Shredder};
 use solana_signer::Signer;
 use solana_stream_sdk::{
     shred::{recover_fec_set, Shred},
@@ -20,7 +20,7 @@ fn fixtures(slot: u64, last_in_slot: bool, marker: bool) -> (Keypair, Vec<Shred>
     let signer = Keypair::new_from_array([7; 32]);
     let shredder = Shredder::new(slot, slot - 1, 0, 42).unwrap();
     let component = if marker {
-        BlockComponent::new_block_header(slot - 1, Hash::new_from_array([1; 32]))
+        BlockComponent::new_block_header(slot - 1, Hash::new_from_array([1; 32]).into())
     } else {
         BlockComponent::EntryBatch(vec![Entry::new(&Hash::default(), 1, vec![])])
     };
@@ -32,7 +32,6 @@ fn fixtures(slot: u64, last_in_slot: bool, marker: bool) -> (Keypair, Vec<Shred>
             Hash::default(),
             0,
             0,
-            &ReedSolomonCache::default(),
             &mut ProcessShredsStats::default(),
         )
         .into_iter()
@@ -116,7 +115,6 @@ fn datagram(shred: &Shred) -> UdpDatagram {
 async fn late_boundary_unlocks_two_components_without_another_packet() {
     let signer = Keypair::new_from_array([8; 32]);
     let shredder = Shredder::new(8, 7, 0, 42).unwrap();
-    let cache = ReedSolomonCache::default();
     let mut stats = ProcessShredsStats::default();
     let mut make = |start, last| {
         let mut batch = shredder.make_merkle_shreds_from_entries(
@@ -126,7 +124,6 @@ async fn late_boundary_unlocks_two_components_without_another_packet() {
             Hash::default(),
             start,
             start,
-            &cache,
             &mut stats,
         );
         batch.sort_by_key(|s| (s.is_code(), s.index()));

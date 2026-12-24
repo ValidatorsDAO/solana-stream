@@ -155,14 +155,8 @@ fn shreds_grpc_entries_preserve_v1_account_lock_boundaries_and_watch_hits() {
     let entries = decode_entries(&envelope.entries).unwrap();
     assert_eq!(entries, expected);
     for (transaction, count) in entries[0].transactions.iter().zip([64u8, 65, 96, 97]) {
-        // The 5.x transaction verifier also runs its 64-address sanitizer.
-        // Check the fixture's single Ed25519 signature independently of bank policy.
-        assert_eq!(transaction.message.header().num_required_signatures, 1);
-        assert_eq!(transaction.signatures.len(), 1);
-        assert!(transaction.signatures[0].verify(
-            transaction.message.static_account_keys()[0].as_ref(),
-            &transaction.message.serialize()
-        ));
+        // Accepted at every size: the address limit is the bank's, not the decoder's.
+        transaction.verify_and_hash_message().unwrap();
         let authority = Pubkey::from([count - 2; 32]);
         let config =
             ProgramWatchConfig::new(vec![solana_sdk_ids::system_program::id()], vec![authority]);
@@ -175,13 +169,12 @@ fn shreds_grpc_entries_preserve_v1_account_lock_boundaries_and_watch_hits() {
 #[cfg(feature = "udp")]
 #[test]
 fn udp_reassembly_preserves_mixed_transactions_across_fec_sets() {
-    use solana_ledger::shred::{ProcessShredsStats, ReedSolomonCache, Shred, Shredder};
+    use solana_ledger::shred::{ProcessShredsStats, Shred, Shredder};
     let keypair = Keypair::new_from_array([8; 32]);
     let mut expected = vec![mixed_entries().pop().unwrap(); 128];
     expected.extend(account_lock_entries());
     let shredder = Shredder::new(2, 1, 0, 42).unwrap();
     let mut stats = ProcessShredsStats::default();
-    let cache = ReedSolomonCache::default();
     let shreds: Vec<_> = shredder
         .make_merkle_shreds_from_entries(
             &keypair,
@@ -190,7 +183,6 @@ fn udp_reassembly_preserves_mixed_transactions_across_fec_sets() {
             Hash::default(),
             0,
             0,
-            &cache,
             &mut stats,
         )
         .into_iter()

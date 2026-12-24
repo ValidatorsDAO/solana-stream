@@ -108,7 +108,7 @@ The packages follow independent version lines. Check the package-registry badges
 | Geyser gRPC | [TypeScript client](client/geyser-ts/README.md) · [Rust client](client/geyser-rs/README.md) |
 | Shreds gRPC | [TypeScript client](client/shreds-ts/README.md) · [Rust client](client/shreds-rs/README.md) |
 | UDP Shreds | [Integration and operational guide](docs/udp-shreds.md) · [Rust receiver sample](client/shreds-udp-rs/README.md) |
-| Protocol upgrades | [Rust v5 migration](docs/migration-v5.md) · [v4 migration](docs/migration-v4.md) · [Alpenglow](docs/alpenglow.md) · [Transaction v1](docs/transaction-v1.md) |
+| Protocol upgrades | [Rust v6 migration](docs/migration-v6.md) · [v5 migration](docs/migration-v5.md) · [v4 migration](docs/migration-v4.md) · [Alpenglow](docs/alpenglow.md) · [Transaction v1](docs/transaction-v1.md) |
 | Performance | [Benchmarks and gRPC flow control](docs/performance.md) |
 | SDK packages | [Rust crate](crate/solana-stream-sdk/README.md) · [TypeScript package](package/solana-stream-sdk/README.md) |
 | Release history | [Changelog](CHANGELOG.md) · [GitHub releases](https://github.com/ValidatorsDAO/solana-stream/releases) |

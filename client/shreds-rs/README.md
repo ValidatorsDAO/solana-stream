@@ -25,7 +25,7 @@
 
 # Shreds-RS
 
-A Rust client for streaming Solana shreds data using `solana-stream-sdk` 5.2.1.
+A Rust client for streaming Solana shreds data using `solana-stream-sdk` 6.0.0.
 
 <a href="https://solana.com/">
   <img src="https://storage.slv.dev/PoweredBySolana.svg" alt="Powered By Solana" width="200px" height="95px">
@@ -35,7 +35,7 @@ A Rust client for streaming Solana shreds data using `solana-stream-sdk` 5.2.1.
 
 ### Prerequisites
 
-- Rust 1.98.1 or later
+- Rust 1.99.1 or later
 - Access to a Solana shreds streaming endpoint
 
 ### Installation
@@ -89,9 +89,9 @@ between is lost.
 
 ## Dependencies
 
-This project targets `solana-stream-sdk` 5.2.1:
+This project targets `solana-stream-sdk` 6.0.0:
 
-- `solana-stream-sdk = "5.2.1"` - Main SDK for Solana streaming
+- `solana-stream-sdk = "6.0.0"` - Main SDK for Solana streaming
 - `tokio` - Async runtime
 - `dotenvy` - Environment variable loading
 - `solana-entry` - Solana entry types

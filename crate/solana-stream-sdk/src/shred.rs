@@ -1,16 +1,17 @@
-//! Shreds as Agave 4.4.1 puts them on the wire: decoding, the checks Agave's `sanitize`
+//! Shreds as Agave 4.5.2 puts them on the wire: decoding, the checks Agave's `sanitize`
 //! makes, the Merkle root, the leader's signature and deshredding, without
 //! `solana-ledger`.
 //!
-//! Each piece follows `solana-ledger` 4.4.1 and names the function it follows:
+//! Each piece follows `solana-ledger` 4.5.2 and names the function it follows:
 //! `src/shred.rs` (variants, headers, [`Shred`]), `src/shred/merkle.rs` (payload layout,
 //! decoding, Merkle root), `src/shred/shred_data.rs` and `src/shred/shred_code.rs`
 //! (`sanitize`), `src/shred/merkle_tree.rs` (the tree), `src/shred/wire.rs` ([`wire`]),
 //! `src/sigverify_shreds.rs` ([`wire::verify_shred`]) and `src/shredder.rs` ([`deshred`]).
 //! The SDK's differential tests run both on the same bytes, corrupted ones included.
 //!
-//! Agave 4.4.1 produces and accepts only Merkle shreds whose erasure batches chain to
-//! the previous batch's Merkle root, optionally resigned by a retransmitter. Legacy
+//! Agave 4.5.2 produces and accepts only Merkle shreds whose erasure batches chain to
+//! the previous batch's Merkle root. It also accepts batches that leave room for a
+//! retransmitter's signature, which leaders before 4.5 made at the end of a slot. Legacy
 //! shreds and unchained Merkle shreds were removed from Agave before 4.4, and their
 //! variant bytes are rejected here as they are there.
 //!
