@@ -11,6 +11,7 @@ const { after, before, test } = require('node:test')
 const {
   privateKey,
   key,
+  u32,
   u64,
   signedV1Transfer,
 } = require('../../solana-entry-decoder/test/fixtures/wire.cjs')
@@ -91,14 +92,21 @@ test('decodeEntries gives every message version the same shape, with indexes tha
   ])
   const v0 = Buffer.concat([Buffer.from([0x80]), body, lookups])
   const v1 = signedV1Transfer(3, hash)
+  // Every setting, a fee above Number.MAX_SAFE_INTEGER, and an instruction without accounts.
+  const v1Full = Buffer.concat([
+    ...[Buffer.from([0x81, 1, 0, 1]), u32(0b11111), hash, Buffer.from([1, 2])],
+    ...[key, program, u64(2n ** 63n + 1n), u32(1), u32(2), u32(65536)],
+    ...[Buffer.from([1, 0, 1, 0]), Buffer.from([5])],
+  ])
   const signed = (message) => [
     Buffer.from([1]),
     sign(null, message, privateKey),
     message,
   ]
   const wire = Buffer.concat([
-    ...[u64(1), u64(4), hash, u64(3)],
+    ...[u64(1), u64(4), hash, u64(4)],
     ...[...signed(body), ...signed(v0), v1.message, v1.signature],
+    ...[v1Full, sign(null, v1Full, privateKey)],
   ])
 
   const [entry] = runModule(
@@ -164,5 +172,41 @@ test('decodeEntries gives every message version the same shape, with indexes tha
         },
       },
     },
+    {
+      signatures: [hex(sign(null, v1Full, privateKey))],
+      message: {
+        version: 1,
+        header: old.header,
+        accountKeys: [key, program].map(hex),
+        recentBlockhash: hex(hash),
+        instructions: [{ programIdIndex: 1, accounts: [], data: '05' }],
+        addressTableLookups: [],
+        config: {
+          priorityFee: '9223372036854775809n',
+          computeUnitLimit: 1,
+          loadedAccountsDataSizeLimit: 2,
+          heapSize: 65536,
+        },
+      },
+    },
   ])
+})
+
+test('ShredsClient tells why a stream could not be opened, and close() ends the retries', () => {
+  // Port 9 of the loopback interface has no server. The process ends only if close() works.
+  const statuses = runModule(`
+    import { ShredsClient } from '@validators-dao/solana-stream-sdk'
+    const statuses = []
+    const stream = new ShredsClient('http://127.0.0.1:9').subscribeEntries('{}', () => {},
+      (status) => {
+        if (statuses.push(status) < 2) return
+        stream.close()
+        console.log(JSON.stringify(statuses.slice(0, 2)))
+      }, { reconnect: true })
+  `)
+  for (const { state, reason, retryInMs } of statuses) {
+    assert.equal(state, 'disconnected')
+    assert.match(reason, /Connection error/)
+    assert.ok(retryInMs > 0)
+  }
 })

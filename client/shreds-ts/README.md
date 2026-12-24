@@ -41,7 +41,7 @@ pnpm i
 import {
   ShredsClient,
   ShredsClientCommitmentLevel,
-  // decodeSolanaEntries,
+  // decodeEntries,
 } from '@validators-dao/solana-stream-sdk'
 import 'dotenv/config'
 // import { logDecodedEntries } from '@/utils/logDecodedEntries'
@@ -60,36 +60,40 @@ const request = {
   commitment: ShredsClientCommitmentLevel.Processed,
 }
 
-const connect = () => {
-  console.log('Connecting to:', endpoint)
+console.log('Connecting to:', endpoint)
 
-  client.subscribeEntries(
-    JSON.stringify(request),
-    (_error: any, buffer: any) => {
-      const receivedAt = new Date()
-      if (buffer) {
-        const {
-          slot,
-          // entries
-        } = JSON.parse(buffer)
+client.subscribeEntries(
+  JSON.stringify(request),
+  (_error, json) => {
+    if (!json) return
+    const receivedAt = new Date()
+    const {
+      slot,
+      // entries
+    } = JSON.parse(json)
 
-        // You can decode entries as needed
-        // const decodedEntries = decodeSolanaEntries(new Uint8Array(entries))
-        // logDecodedEntries(decodedEntries)
+    // You can decode entries as needed
+    // logDecodedEntries(decodeEntries(new Uint8Array(entries)))
 
-        if (!receivedSlots.has(slot)) {
-          receivedSlots.set(slot, [{ receivedAt }])
-        } else {
-          receivedSlots.get(slot)!.push({ receivedAt })
-        }
-      }
-    },
-  )
-}
+    if (!receivedSlots.has(slot)) {
+      receivedSlots.set(slot, [{ receivedAt }])
+    } else {
+      receivedSlots.get(slot)!.push({ receivedAt })
+    }
+  },
+  // Shreds are not replayed: what was sent while the stream was down is lost.
+  ({ state, reason, retryInMs }) => {
+    if (state === 'connected') console.log('Connected')
+    else
+      console.warn(`Disconnected: ${reason}. Next attempt in ${retryInMs} ms`)
+  },
+  { reconnect: true },
+)
 
-connect()
 startLatencyCheck()
 ```
+
+The client subscribes again when the stream ends, cannot be opened or delivers nothing for 30 s.
 
 Make sure your `.env` file contains the correct `SHREDS_ENDPOINT` and `SOLANA_RPC_ENDPOINT` variable.
 

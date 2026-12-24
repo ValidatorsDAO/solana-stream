@@ -35,6 +35,9 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
 ## What's New in v4.2.0
 
 - `decodeEntries` decodes the `entries` bytes of a Shreds update into typed objects with one shape for legacy, v0 and v1 transactions. In what `decodeSolanaEntries` returns, `accountKeys` of a legacy or v0 message starts with its length, so `accountKeys[programIdIndex]` is the wrong account. `decodeSolanaEntries` is unchanged; move to `decodeEntries` ([below](#decoding-entries)).
+- `ShredsClient.subscribeEntries` takes a status callback and options, and returns a stream with `close()`. Your application learns that a stream ended and why, and `{ reconnect: true }` subscribes again ([below](#shreds-client)). Calls with two arguments behave as before.
+- `ShredsClient` has types. What you already pass to it stays untyped, so existing code compiles.
+- `@triton-one/yellowstone-grpc` 10.1.0.
 
 ## What's New in v4.1.0
 
@@ -211,27 +214,26 @@ const request = {
   commitment: ShredsClientCommitmentLevel.Processed,
 }
 
-const connect = () => {
-  console.log('Connecting to:', endpoint)
+const stream = client.subscribeEntries(
+  JSON.stringify(request),
+  (_error, json) => {
+    if (!json) return
+    const { slot } = JSON.parse(json)
 
-  client.subscribeEntries(
-    JSON.stringify(request),
-    (_error: any, buffer: any) => {
-      if (!buffer) {
-        return
-      }
-      const { slot } = JSON.parse(buffer)
+    // You can decode entries as needed
+    // const decodedEntries = decodeEntries(new Uint8Array(entries))
 
-      // You can decode entries as needed
-      // const decodedEntries = decodeEntries(new Uint8Array(entries))
+    console.log('slot:', slot)
+  },
+  ({ state, reason, retryInMs }) => console.log(state, reason, retryInMs),
+  { reconnect: true },
+)
 
-      console.log('slot:', slot)
-    },
-  )
-}
-
-connect()
+// Later: end the subscription.
+// stream.close()
 ```
+
+`state` is `connected` or `disconnected`. With `disconnected`, `reason` says why the stream ended or could not be opened, and `retryInMs` when the next attempt starts; without `retryInMs` the stream is over. `reconnect` is off by default. Shreds are not replayed: what was sent while the stream was down is lost. A stream that delivers nothing for 30 s counts as ended; with filters that match rarely, raise `idleTimeoutMs` or set it to `0`.
 
 Ensure the environment variable `SHREDS_ENDPOINT` is set correctly.
 
@@ -253,7 +255,7 @@ for (const { transactions } of decodeEntries(new Uint8Array(entries))) {
 }
 ```
 
-Keys, signatures and instruction data are `Uint8Array`. In a version `0` message, an index in `accounts` past the end of `accountKeys` points into the addresses that the lookup tables load, which are not part of the entry.
+Keys, signatures and instruction data are `Uint8Array`. `config.priorityFee` of a v1 message is a `bigint`, which `JSON.stringify` does not take: convert it first. In a version `0` message, an index in `accounts` past the end of `accountKeys` points into the addresses that the lookup tables load, which are not part of the entry.
 
 If you keep `decodeSolanaEntries`, skip the first element of these lists in what it returns: `signatures`, `accounts` and `data` in every version, and `accountKeys`, `instructions`, `addressTableLookups` and the index lists of a lookup in legacy and v0 messages. It is the encoded length, as an array.
 
@@ -284,6 +286,7 @@ If you keep `decodeSolanaEntries`, skip the first element of these lists in what
 ### Shredstream Client
 
 - `ShredsClient`: Client for streaming Solana shreds through shreds endpoints.
+- `ShredsStream`, `ShredsStreamStatus`, `ShredsStreamOptions`: What `subscribeEntries` returns, what its status callback gets, and its options.
 - `ShredsClientCommitmentLevel`: Solana commitment levels (e.g., processed, confirmed, finalized).
 
 ### Utility Exports

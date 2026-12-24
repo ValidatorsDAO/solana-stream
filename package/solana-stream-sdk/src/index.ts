@@ -47,8 +47,6 @@ import { toDecodedEntries, type DecodedEntry } from './decode-entries'
 const require = createRequire(import.meta.url)
 const { decodeSolanaEntries } = require('@validators-dao/solana-entry-decoder')
 
-const { ShredsClient } = require('@validators-dao/solana-shreds-client')
-
 enum ShredsClientCommitmentLevel {
   Processed = 'Processed',
   Finalized = 'Finalized',
@@ -59,7 +57,8 @@ enum ShredsClientCommitmentLevel {
  * Decodes the `entries` bytes of a Shreds update.
  *
  * Every message version comes back in the same shape, and `programIdIndex` and `accounts`
- * index `accountKeys` directly. Throws when `data` is not an entry batch.
+ * index `accountKeys` directly. An Alpenglow block marker comes back as an empty list:
+ * `classifyBlockMarker` tells one from an empty batch. Throws when `data` is neither.
  */
 export const decodeEntries = (data: Uint8Array): DecodedEntry[] =>
   toDecodedEntries(decodeSolanaEntries(data))
@@ -73,7 +72,14 @@ export type {
   DecodedTransactionConfig,
 } from './decode-entries'
 
-export { decodeSolanaEntries, ShredsClient, ShredsClientCommitmentLevel }
+export { decodeSolanaEntries, ShredsClientCommitmentLevel }
+
+export { ShredsClient } from './shreds-client'
+export type {
+  ShredsStream,
+  ShredsStreamOptions,
+  ShredsStreamStatus,
+} from './shreds-client'
 
 export { classifyBlockMarker } from './block-marker'
 export type { BlockMarkerKind } from './block-marker'

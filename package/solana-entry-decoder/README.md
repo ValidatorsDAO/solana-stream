@@ -86,7 +86,7 @@ pnpm add @validators-dao/solana-stream-sdk
 ```
 
 ```typescript
-import { decodeSolanaEntries } from '@validators-dao/solana-stream-sdk'
+import { decodeEntries } from '@validators-dao/solana-stream-sdk'
 ```
 
 You can find comprehensive usage examples [here](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-ts).
