@@ -1,8 +1,9 @@
 use futures::StreamExt;
 use napi::{
-    threadsafe_function::{ErrorStrategy, ThreadsafeFunction, ThreadsafeFunctionCallMode},
+    bindgen_prelude::{spawn, Function, Unknown},
+    threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
     tokio::{task::AbortHandle, time},
-    Error, JsFunction, JsUnknown, Result, Status, ValueType,
+    Error, JsValue, Result, Status, ValueType,
 };
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
@@ -135,14 +136,20 @@ impl ShredsStream {
     }
 }
 
-type StatusCallback = ThreadsafeFunction<ShredsStreamStatus, ErrorStrategy::Fatal>;
+/// Called as `(error, json)`.
+type EntriesCallback = ThreadsafeFunction<String>;
+/// Called as `(status)`.
+type StatusCallback =
+    ThreadsafeFunction<ShredsStreamStatus, Unknown<'static>, ShredsStreamStatus, Status, false>;
 
 /// Node.js aborts the process when a thread-safe function is made of anything but a function,
 /// for example of the options in the wrong place.
-fn function(value: JsUnknown, name: &str) -> Result<JsFunction> {
-    match value.get_type()? {
-        // SAFETY: the value is a function.
-        ValueType::Function => Ok(unsafe { value.cast() }),
+fn check_function<T, R>(callback: &Function<'_, T, R>, name: &str) -> Result<()>
+where
+    T: napi::bindgen_prelude::JsValuesTupleIntoVec,
+{
+    match callback.to_unknown().get_type()? {
+        ValueType::Function => Ok(()),
         _ => Err(Error::new(
             Status::FunctionExpected,
             format!("{name} must be a function"),
@@ -170,18 +177,20 @@ impl ShredsClient {
         &self,
         request_json: String,
         #[napi(ts_arg_type = "(err: Error | null, arg: string) => any")]
-        on_receive_callback: JsUnknown,
+        on_receive_callback: Function<'_, String, Unknown<'static>>,
         #[napi(ts_arg_type = "((status: ShredsStreamStatus) => void) | undefined | null")]
-        on_status_callback: Option<JsUnknown>,
+        on_status_callback: Option<Function<'_, ShredsStreamStatus, Unknown<'static>>>,
         options: Option<ShredsStreamOptions>,
     ) -> Result<ShredsStream> {
-        let on_receive_callback: ThreadsafeFunction<String> =
-            function(on_receive_callback, "onReceiveCallback")?
-                .create_threadsafe_function(0, |context| Ok(vec![context.value]))?;
+        check_function(&on_receive_callback, "onReceiveCallback")?;
+        let on_receive_callback: EntriesCallback = on_receive_callback
+            .build_threadsafe_function()
+            .callee_handled::<true>()
+            .build()?;
         let on_status_callback: Option<StatusCallback> = on_status_callback
             .map(|callback| {
-                function(callback, "onStatusCallback")?
-                    .create_threadsafe_function(0, |context| Ok(vec![context.value]))
+                check_function(&callback, "onStatusCallback")?;
+                callback.build_threadsafe_function().build()
             })
             .transpose()?;
         install_rustls_provider();
@@ -267,7 +276,7 @@ impl ShredsClient {
             },
             idle_timeout: idle_timeout.unwrap_or(Duration::MAX),
         };
-        let task = napi::tokio::spawn(stream.run()).abort_handle();
+        let task = spawn(stream.run()).abort_handle();
 
         Ok(ShredsStream { task })
     }
@@ -284,7 +293,7 @@ struct EntriesUpdate<'a> {
 struct Stream {
     endpoint: String,
     request: SubscribeEntriesRequest,
-    on_receive_callback: ThreadsafeFunction<String>,
+    on_receive_callback: EntriesCallback,
     on_status_callback: Option<StatusCallback>,
     reconnect: bool,
     open_timeout: Duration,

@@ -158,7 +158,7 @@ workaround. The local ARM64 Zig build can reject that flag.
 [Shreds package and release instructions](../package/solana-shreds-client/README.md#preparing-a-release-tarball)
 
 For a host-native build of either addon, run `pnpm install --frozen-lockfile`
-at the repository root, then `pnpm exec napi build --platform --release dist`
+at the repository root, then `pnpm exec napi build --platform --release --output-dir dist`
 inside its package directory. The Linux x64 cross-build script uses Zig 0.15.2
 and the `x86_64-unknown-linux-gnu` Rust target. It builds host tools such as
 `protoc` with `HOST_CC` and `HOST_CXX` when cross-compiling.

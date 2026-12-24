@@ -16,25 +16,19 @@ if (!host) throw new Error('Could not determine the Rust host target')
 
 const env = { ...process.env }
 if (host !== target) {
-  // protobuf-src builds protoc for the host. NAPI's global Zig CC/CXX must
+  // protobuf-src builds protoc for the host. The Zig CC/CXX must
   // not make that build-time executable target the foreign architecture.
   env.HOST_CC ??= 'cc'
   env.HOST_CXX ??= 'c++'
 }
 env.CARGO_BUILD_JOBS ??= '4'
 
+// cargo-zigbuild takes the oldest glibc to support as a suffix of the target.
 const result = spawnSync(
   'napi',
   [
-    'build',
-    '--platform',
-    '--release',
-    '--target',
-    target,
-    '--zig',
-    '--zig-abi-suffix',
-    '2.17',
-    'dist',
+    ...['build', '--platform', '--release', '--cross-compile'],
+    ...['--target', `${target}.2.17`, '--output-dir', 'dist'],
   ],
   { env, stdio: 'inherit' },
 )

@@ -122,7 +122,7 @@ current host. Linux and macOS binaries are supported on x64 and ARM64.
 ```bash
 pnpm install --frozen-lockfile
 cd package/solana-shreds-client
-pnpm exec napi build --platform --release dist
+pnpm exec napi build --platform --release --output-dir dist
 node bench/stream.cjs ./dist 256 64 8
 ```
 
@@ -150,8 +150,8 @@ All contributors must adhere to our [Contributor Covenant](https://github.com/Va
 
 Run the **Native Shreds package** workflow manually on the candidate commit.
 Each Linux and macOS runner builds and loads its own packed addon on Node 24.
-Linux release binaries target glibc 2.17. The workflow uses Zig for x64
-and native GNU ld in manylinux2014 for ARM64. The assembly job compares the generated JS loaders and types,
+Linux release binaries target glibc 2.17: the workflow builds them in the
+manylinux2014 container of each architecture. The assembly job compares the generated JS loaders and types,
 combines the four binaries, and opens a loopback gRPC stream through the
 combined npm tarball. Download the `shreds-npm-tarball` artifact for release.
 Keep the separate `shreds-build-dependencies` artifact from the same run. Its
