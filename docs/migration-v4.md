@@ -165,9 +165,9 @@ Plain `subscribe` / `subscribe_with_request` still work and still do not reconne
 
 ### Sample clients
 
-- `client/geyser-rs`: `run_geyser_stream` sends `GeyserReconnectEvent`s (it sent
-  `GeyserSubscribeUpdate`s) and `process_updates` handles `Disconnected`. The `backoff`
-  crate (unmaintained) is no longer used.
+- `client/geyser-rs`: `run_geyser_stream` sends events (it sent `GeyserSubscribeUpdate`s),
+  and `process_updates` handles the ones that are not updates, such as `Disconnected`. The
+  `backoff` crate (unmaintained) is no longer used.
 - `client/geyser-ts`: `runGeyser` takes `onDisconnected`, and `createEnvClient` passes the
   reconnect options. A `Disconnected` event is never dropped by the bounded queue. The
   request type is the SDK's `SubscribeRequest` (add `blockFooter: {}`).

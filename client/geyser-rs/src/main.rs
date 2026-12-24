@@ -5,8 +5,7 @@ use crate::runtime::subscription::build_subscribe_request;
 use crate::utils::blocktime::{create_transactions_by_slot, latency_monitor_task, BlockTimeCache};
 use crate::utils::config::Config;
 use dotenvy::dotenv;
-use std::sync::atomic::AtomicU64;
-use std::{fs, sync::Arc};
+use std::fs;
 use tokio::sync::mpsc;
 
 mod handlers;
@@ -30,7 +29,6 @@ async fn main() -> Result<(), anyhow::Error> {
 
     let transactions_by_slot = create_transactions_by_slot();
     let block_time_cache = BlockTimeCache::new(&settings.rpc_endpoint);
-    let tracked_slot = Arc::new(AtomicU64::new(0));
     let (events_tx, events_rx) = mpsc::channel::<StreamEvent>(UPDATE_CHANNEL_CAPACITY);
 
     let latency_handle = {
@@ -50,13 +48,11 @@ async fn main() -> Result<(), anyhow::Error> {
     };
 
     let geyser_handle = {
-        let tracked_slot = tracked_slot.clone();
         let events_tx = events_tx.clone();
         tokio::spawn(run_geyser_stream(
             settings.grpc_endpoint.clone(),
             settings.x_token.clone(),
             request,
-            tracked_slot,
             events_tx,
         ))
     };

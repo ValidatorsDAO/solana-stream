@@ -1,0 +1,154 @@
+//! Where a new subscription continues, and what the old one left in part.
+use solana_stream_sdk::{GeyserBankRef, GeyserSubscribeUpdate, GeyserUpdateOneof};
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// The oldest slots a server has are about to go: ask for the ones this far above them.
+const OLDEST_SLOT_MARGIN: u64 = 10;
+
+/// A position lost again within this time was outrun by the server's window.
+const CHASE: Duration = Duration::from_secs(30);
+
+/// The content of a bank arrives within a slot or two; what is older than this is whole.
+const BANK_COMPLETE: Duration = Duration::from_secs(5);
+
+/// Follows a stream, to know where a new one continues and what the old one left in part.
+#[derive(Default)]
+pub struct ResumePoint {
+    slot: Option<u64>,
+    banks: Vec<GeyserBankRef>,
+    content_at: Option<Instant>,
+    message_at: Option<Instant>,
+    lost_at: Option<Instant>,
+}
+
+impl ResumePoint {
+    /// The slot a new subscription replays from, or [`None`] for the live tip.
+    pub fn from_slot(&self) -> Option<u64> {
+        self.slot
+    }
+
+    /// Call for every message, pings included.
+    pub fn on_message(&mut self, now: Instant) {
+        self.message_at = Some(now);
+    }
+
+    pub fn on_update(&mut self, update: &GeyserSubscribeUpdate, now: Instant) {
+        let (slot, bank_id) = match &update.update_oneof {
+            Some(GeyserUpdateOneof::Transaction(tx)) => (tx.slot, Some(tx.bank_id)),
+            Some(GeyserUpdateOneof::Account(account)) => (account.slot, account.bank_id),
+            Some(GeyserUpdateOneof::TransactionStatus(tx)) => (tx.slot, Some(tx.bank_id)),
+            Some(GeyserUpdateOneof::Entry(entry)) => (entry.slot, Some(entry.bank_id)),
+            Some(GeyserUpdateOneof::Slot(slot)) => (slot.slot, None),
+            Some(GeyserUpdateOneof::Block(block)) => (block.slot, None),
+            Some(GeyserUpdateOneof::BlockMeta(block_meta)) => (block_meta.slot, None),
+            _ => return,
+        };
+        let resume = self.slot.unwrap_or(0).max(slot.saturating_sub(1));
+        self.slot = Some(resume);
+        let Some(bank_id) = bank_id else { return };
+        self.content_at = Some(now);
+        let bank = GeyserBankRef { slot, bank_id };
+        if !self.banks.contains(&bank) {
+            self.banks.retain(|bank| bank.slot >= resume);
+            self.banks.push(bank);
+        }
+    }
+
+    /// The stream named the slot it replays from, and the banks it delivered in part.
+    pub fn on_disconnected(&mut self, replay_from_slot: Option<u64>) {
+        // The stream follows the confirmed slot even while the filters match nothing, and
+        // every bank it lists as partial is at or above it.
+        if replay_from_slot.is_some() {
+            self.slot = replay_from_slot;
+        }
+        self.banks.clear();
+    }
+
+    /// The server no longer has the position. Moves to the oldest slot it has, or to the tip.
+    pub fn on_lost(&mut self, oldest_slot: Option<u64>, now: Instant) {
+        let chasing = self.lost_at.is_some_and(|at| now - at < CHASE);
+        self.slot = oldest_slot
+            .filter(|_| !chasing)
+            .map(|slot| slot + OLDEST_SLOT_MARGIN);
+        self.lost_at = Some(now);
+    }
+
+    /// The banks that a drop left in part, unless `on_disconnected` reported them. Once.
+    pub fn take_partial_banks(&mut self) -> Vec<GeyserBankRef> {
+        let banks = std::mem::take(&mut self.banks);
+        match (self.content_at, self.message_at) {
+            (Some(content), Some(message)) if message - content < BANK_COMPLETE => banks,
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ResumePoint;
+    use solana_stream_sdk::yellowstone_grpc_proto::geyser::SubscribeUpdateAccount;
+    use solana_stream_sdk::{GeyserSubscribeUpdate, GeyserUpdateOneof};
+    use std::time::Duration;
+    use tokio::time::Instant;
+
+    fn account(slot: u64) -> GeyserSubscribeUpdate {
+        GeyserSubscribeUpdate {
+            update_oneof: Some(GeyserUpdateOneof::Account(SubscribeUpdateAccount {
+                slot,
+                bank_id: Some(7),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_position_lost_once_moves_to_the_oldest_slot_and_lost_again_at_once_to_the_tip() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut point = ResumePoint::default();
+        assert_eq!(point.from_slot(), None);
+        point.on_update(&account(500), start);
+        assert_eq!(point.from_slot(), Some(499));
+
+        point.on_lost(Some(700), at(60));
+        assert_eq!(point.from_slot(), Some(710));
+        point.on_lost(Some(720), at(62));
+        assert_eq!(point.from_slot(), None);
+
+        // The next cut, with no update in between: the server's oldest slot counts again.
+        point.on_lost(Some(1000), at(120));
+        assert_eq!(point.from_slot(), Some(1010));
+        point.on_lost(None, at(180));
+        assert_eq!(point.from_slot(), None);
+    }
+
+    #[test]
+    fn only_banks_that_were_still_arriving_are_partial() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut point = ResumePoint::default();
+        let receive = |point: &mut ResumePoint, slot, now| {
+            point.on_message(now);
+            point.on_update(&account(slot), now);
+        };
+        let slots = |point: &mut ResumePoint| -> Vec<u64> {
+            let banks = point.take_partial_banks();
+            banks.iter().map(|bank| bank.slot).collect()
+        };
+        receive(&mut point, 500, at(0));
+        receive(&mut point, 501, at(1));
+        assert_eq!(slots(&mut point), [500, 501]);
+        assert!(slots(&mut point).is_empty(), "reported twice");
+
+        receive(&mut point, 510, at(10));
+        point.on_message(at(20)); // a ping: the bank was complete long before
+        assert!(slots(&mut point).is_empty());
+
+        receive(&mut point, 520, at(30));
+        point.on_disconnected(Some(515)); // the stream lists them itself
+        assert!(slots(&mut point).is_empty());
+        assert_eq!(point.from_slot(), Some(515));
+    }
+}

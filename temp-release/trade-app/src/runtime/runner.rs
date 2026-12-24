@@ -168,13 +168,14 @@ async fn run_with_idle_timeout(
         match stream_result {
             Ok(()) => {}
             Err(e) => {
-                if e.is::<Elapsed>() {
-                    silent_connection_until = Instant::now() + SILENT_CONNECTION_COUNTS;
-                }
                 // Right after a silence, a limit on streams can still count the old connection.
-                if let Some(status) = status_of(&e, Code::ResourceExhausted)
-                    .filter(|_| Instant::now() >= silent_connection_until)
-                {
+                // The time starts when the server answers again.
+                let now = Instant::now();
+                let exhausted = status_of(&e, Code::ResourceExhausted);
+                if e.is::<Elapsed>() || (exhausted.is_none() && now < silent_connection_until) {
+                    silent_connection_until = now + SILENT_CONNECTION_COUNTS;
+                }
+                if let Some(status) = exhausted.filter(|_| now >= silent_connection_until) {
                     return Err(anyhow::anyhow!(
                         "the gRPC server ended the subscription with {:?}: {}. Not reconnecting: \
                          the server rejects the same request again. Send a smaller request \

@@ -430,9 +430,17 @@ test('an attempt that the runner gave up on opens no stream later', async (t) =>
   const after = <T>(ms: number, value: T) =>
     new Promise<T>((resolve) => setTimeout(resolve, ms, value))
   let subscriptions = 0
+  let answered = false
+  const startedBeforeTheAnswer: boolean[] = []
   const attempts = [
-    // Answers getVersion too late: nothing may be subscribed.
-    { getVersion: () => after(300, {}) },
+    // Answers getVersion too late: the next attempt starts before, and nothing may be
+    // subscribed after.
+    {
+      getVersion: () =>
+        after(3000, {}).then(() => {
+          answered = true
+        }),
+    },
     // Opens the stream too late: it must be closed.
     { subscribeWithReconnect: () => after(300, late) },
     {},
@@ -441,6 +449,7 @@ test('an attempt that the runner gave up on opens no stream later', async (t) =>
     runGeyser({
       onUpdate: () => {},
       createClient: () => {
+        startedBeforeTheAnswer.push(!answered)
         const client = fakeClient(
           () =>
             new ScriptedStream([accountUpdate('1')], napiResourceExhausted()),
@@ -460,6 +469,7 @@ test('an attempt that the runner gave up on opens no stream later', async (t) =>
     /RESOURCE_EXHAUSTED/,
   )
   // The runner's delays before the last attempt outlast both late answers.
+  assert.deepEqual(startedBeforeTheAnswer, [true, true, false])
   assert.equal(subscriptions, 2)
   assert.ok(lateDestroyed, 'the late stream was left open')
 })
@@ -468,12 +478,16 @@ test('a new subscription replays from the slot the stream named, not from the la
   t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
   // Filters that match rarely: the last update is long gone, the chain is at 5000.
-  const { fromSlots } = await runScript([
+  const { fromSlots, seen } = await runScript([
     () =>
       new ScriptedStream(
-        [accountUpdate('10'), disconnected([], '5000')],
+        [
+          accountUpdate('10', '7'),
+          disconnected([{ slot: '10', bankId: '7' }], '5000'),
+        ],
         napiUnavailable(),
       ),
   ])
   assert.deepEqual(fromSlots, [undefined, '5000'])
+  assert.deepEqual(seen, ['update:10', 'disconnected:10/7:5000'])
 })
