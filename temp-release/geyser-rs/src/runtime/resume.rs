@@ -2,12 +2,16 @@
 use solana_stream_sdk::{GeyserBankRef, GeyserSubscribeUpdate, GeyserUpdateOneof};
 use std::time::Duration;
 use tokio::time::Instant;
+use tonic::{Code, Status};
 
 /// The oldest slots a server has are about to go: ask for the ones this far above them.
 const OLDEST_SLOT_MARGIN: u64 = 10;
 
 /// A position lost again within this time was outrun by the server's window.
 const CHASE: Duration = Duration::from_secs(30);
+
+/// Attempts from the same position that a server may end at once before it is given up.
+const MAX_REFUSALS: u32 = 5;
 
 /// The content of a bank arrives within a slot or two; what is older than this is whole.
 const BANK_COMPLETE: Duration = Duration::from_secs(5);
@@ -22,6 +26,38 @@ pub struct ResumePoint {
     content_at: Option<Instant>,
     message_at: Option<Instant>,
     lost_at: Option<Instant>,
+    refusals: u32,
+}
+
+/// The server cannot replay from the slot it was asked for. It gives the same answer from then
+/// on.
+#[derive(Debug, PartialEq)]
+pub struct RefusedPosition {
+    /// The oldest slot it has, when it names one.
+    pub oldest_slot: Option<u64>,
+}
+
+impl RefusedPosition {
+    /// The status code differs between servers and between their versions, so the words decide.
+    pub fn from_status(status: &Status) -> Option<Self> {
+        let message = status.message();
+        let slot_after = |words: &str| {
+            let (_, rest) = message.split_once(words)?;
+            let end = rest.find(|c: char| !c.is_ascii_digit());
+            rest[..end.unwrap_or(rest.len())].parse().ok()
+        };
+        // Yellowstone gRPC, then Richat.
+        let oldest_slot = slot_after("is not available, last available: ")
+            .or_else(|| slot_after("first available slot: "));
+        let refused = oldest_slot.is_some()
+            // Yellowstone gRPC without a replay window.
+            || message.contains("from_slot is not supported")
+            // Richat.
+            || message.contains("failed to get replay position for slot")
+            // LaserStream.
+            || status.code() == Code::DataLoss;
+        refused.then_some(Self { oldest_slot })
+    }
 }
 
 impl ResumePoint {
@@ -85,6 +121,14 @@ impl ResumePoint {
         self.banks.clear();
     }
 
+    /// An attempt from this position failed, for a reason that does not name it. `refused`
+    /// when the server was there and ended it at once. Returns true when that happened too
+    /// often in a row: whatever the reason is, asking for the same slot again does not help.
+    pub fn on_failure(&mut self, refused: bool) -> bool {
+        self.refusals = if refused { self.refusals + 1 } else { 0 };
+        self.refusals >= MAX_REFUSALS
+    }
+
     /// The server no longer has the position. Moves to the oldest slot it has, or to the tip.
     pub fn on_lost(&mut self, oldest_slot: Option<u64>, now: Instant) {
         let chasing = self.lost_at.is_some_and(|at| now - at < CHASE);
@@ -92,6 +136,7 @@ impl ResumePoint {
             .filter(|_| !chasing)
             .map(|slot| slot + OLDEST_SLOT_MARGIN);
         self.lost_at = Some(now);
+        self.refusals = 0;
     }
 
     /// The banks that a drop left in part, unless `on_disconnected` reported them. Once.
@@ -106,11 +151,36 @@ impl ResumePoint {
 
 #[cfg(test)]
 mod tests {
-    use super::ResumePoint;
+    use super::{RefusedPosition, ResumePoint};
     use solana_stream_sdk::yellowstone_grpc_proto::geyser::SubscribeUpdateAccount;
     use solana_stream_sdk::{GeyserSubscribeUpdate, GeyserUpdateOneof};
     use std::time::Duration;
     use tokio::time::Instant;
+    use tonic::Status;
+
+    #[test]
+    fn the_words_of_each_server_for_a_slot_it_cannot_replay_from() {
+        let text = "broadcast from 100 is not available, last available: 250";
+        for (status, oldest_slot) in [
+            (Status::out_of_range(text), Some(250)),
+            (Status::internal("from_slot is not supported"), None),
+            (
+                Status::invalid_argument("first available slot: 250"),
+                Some(250),
+            ),
+            (
+                Status::invalid_argument("failed to get replay position for slot 100"),
+                None,
+            ),
+            (Status::data_loss(""), None),
+        ] {
+            let refused = RefusedPosition::from_status(&status);
+            assert_eq!(refused, Some(RefusedPosition { oldest_slot }), "{status}");
+        }
+        for status in [Status::internal("other"), Status::out_of_range("lagged")] {
+            assert_eq!(RefusedPosition::from_status(&status), None, "{status}");
+        }
+    }
 
     fn account(slot: u64) -> GeyserSubscribeUpdate {
         GeyserSubscribeUpdate {

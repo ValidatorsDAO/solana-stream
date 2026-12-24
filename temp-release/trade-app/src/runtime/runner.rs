@@ -25,6 +25,12 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// The largest update to accept. tonic stops at 4 MiB, and a full block can be larger.
 const MAX_UPDATE_BYTES: usize = 64 * 1024 * 1024;
 
+/// Attempts from the same position that a server may end at once before it is given up.
+const MAX_REFUSALS: u32 = 10;
+
+/// A server that refuses a request ends it well within this time.
+const REFUSAL: Duration = Duration::from_secs(30);
+
 /// A server can count a connection that went silent until it notices, too.
 const SILENT_CONNECTION_COUNTS: Duration = Duration::from_secs(120);
 
@@ -32,7 +38,7 @@ const SILENT_CONNECTION_COUNTS: Duration = Duration::from_secs(120);
 /// disconnect or silence. When the server no longer has that slot, it logs a warning and
 /// continues at the live tip, not at the oldest slot the server has: this app trades on what
 /// it receives, and should not act on minute-old events. Returns only when the server rejects
-/// the subscription in a way a reconnect cannot fix (see [`status_of`]); the error carries the
+/// the subscription in a way a reconnect cannot fix; the error carries the
 /// server's message.
 pub async fn run_geyser_stream(
     grpc_endpoint: String,
@@ -66,8 +72,10 @@ async fn run_with_idle_timeout(
     };
 
     let mut silent_connection_until = Instant::now();
+    let mut refusals = 0;
 
     loop {
+        let started = Instant::now();
         let slot_before = tracked_slot.load(Ordering::Relaxed);
         let stream_result = {
             let grpc_endpoint = grpc_endpoint.clone();
@@ -165,7 +173,8 @@ async fn run_with_idle_timeout(
         .await;
 
         // The stream made progress: the next failure starts with a short delay again.
-        if tracked_slot.load(Ordering::Relaxed) > slot_before {
+        let progressed = tracked_slot.load(Ordering::Relaxed) > slot_before;
+        if progressed {
             reconnect_backoff.reset();
             silent_connection_until = Instant::now();
         }
@@ -175,7 +184,7 @@ async fn run_with_idle_timeout(
                 // Right after a silence, a limit on streams can still count the old connection.
                 // The time starts when the server answers again.
                 let now = Instant::now();
-                let exhausted = status_of(&e, Code::ResourceExhausted);
+                let exhausted = status_of(&e).filter(|s| s.code() == Code::ResourceExhausted);
                 if e.is::<Elapsed>() || (exhausted.is_none() && now < silent_connection_until) {
                     silent_connection_until = now + SILENT_CONNECTION_COUNTS;
                 }
@@ -188,21 +197,26 @@ async fn run_with_idle_timeout(
                         status.message()
                     ));
                 }
-                // The client reports an update over its size limit with the same status.
                 let had_position = tracked_slot.load(Ordering::Relaxed) > 0;
-                match status_of(&e, Code::OutOfRange)
-                    .filter(|s| had_position && !s.message().contains("message length too large"))
-                {
-                    Some(status) => {
-                        warn!(
-                            "The server no longer has the slot to resume from ({}). Continuing \
-                             at the live tip: the updates in between are lost.",
-                            status.message()
-                        );
-                        tracked_slot.store(0, Ordering::Relaxed);
-                        reconnect_backoff.reset();
+                let refused = had_position
+                    && !progressed
+                    && !e.is::<Elapsed>()
+                    && exhausted.is_none()
+                    && now - started < REFUSAL;
+                refusals = if refused { refusals + 1 } else { 0 };
+                if had_position && loses_position(status_of(&e), refusals) {
+                    warn!(
+                        "The server does not replay from the slot to resume from ({e:#}). \
+                         Continuing at the live tip: the updates in between are lost."
+                    );
+                    tracked_slot.store(0, Ordering::Relaxed);
+                    reconnect_backoff.reset();
+                    refusals = 0;
+                } else {
+                    error!("Failed to handle stream: {:?}", e);
+                    if !had_position {
+                        warn!("No slot to resume from: updates may be missing.");
                     }
-                    None => error!("Failed to handle stream: {:?}", e),
                 }
             }
         }
@@ -215,27 +229,36 @@ async fn run_with_idle_timeout(
     }
 }
 
-/// The server's status in `error`, if it has this code. Two codes need more than a retry.
-///
-/// `RESOURCE_EXHAUSTED` ends [`run_geyser_stream`]. Yellowstone gRPC 17 ends a `Subscribe`
-/// stream whose request is larger than the server's `max_decoding_message_size` with it,
-/// and a message that names the limit. Reconnecting sends the same request and gets the same
-/// answer, so retrying it would loop forever.
-///
-/// `OUT_OF_RANGE` answers a `from_slot` older than the slots the server keeps. Asking for it
-/// again would get the same answer from then on, so the runner gives the position up.
-fn status_of(error: &anyhow::Error, code: Code) -> Option<&Status> {
-    error
-        .chain()
-        .find_map(|cause| {
-            cause.downcast_ref::<Status>().or_else(|| {
-                match cause.downcast_ref::<GeyserGrpcClientError>() {
-                    Some(GeyserGrpcClientError::TonicStatus(status)) => Some(status),
-                    _ => None,
-                }
-            })
+/// The server's status in `error`.
+fn status_of(error: &anyhow::Error) -> Option<&Status> {
+    error.chain().find_map(|cause| {
+        cause.downcast_ref::<Status>().or_else(|| {
+            match cause.downcast_ref::<GeyserGrpcClientError>() {
+                Some(GeyserGrpcClientError::TonicStatus(status)) => Some(status),
+                _ => None,
+            }
         })
-        .filter(|status| status.code() == code)
+    })
+}
+
+/// Whether the server cannot replay from the slot it was asked for: it says so, or it ended
+/// too many attempts in a row at once. It would give the same answer from then on.
+fn loses_position(status: Option<&Status>, refusals: u32) -> bool {
+    // The status code differs between servers and between their versions.
+    refusals >= MAX_REFUSALS
+        || status.is_some_and(|status| {
+            status.code() == Code::DataLoss // LaserStream
+                || [
+                    // Yellowstone gRPC, then without a replay window
+                    "is not available, last available: ",
+                    "from_slot is not supported",
+                    // Richat
+                    "first available slot: ",
+                    "failed to get replay position for slot",
+                ]
+                .iter()
+                .any(|words| status.message().contains(words))
+        })
 }
 
 fn update_tracked_slot(update: &GeyserSubscribeUpdate, tracked_slot: &AtomicU64) {
@@ -259,7 +282,7 @@ fn update_tracked_slot(update: &GeyserSubscribeUpdate, tracked_slot: &AtomicU64)
 
 #[cfg(test)]
 mod tests {
-    use super::{run_with_idle_timeout, IDLE_TIMEOUT};
+    use super::{loses_position, run_with_idle_timeout, IDLE_TIMEOUT, MAX_REFUSALS};
     use futures::stream::{self, BoxStream};
     use futures::StreamExt;
     use solana_stream_sdk::yellowstone_grpc_proto::geyser::geyser_server::{Geyser, GeyserServer};
@@ -483,6 +506,24 @@ mod tests {
             outcome.contains(SERVER_MESSAGE) && outcome.contains("ResourceExhausted"),
             "the runner did not report the server's status and message: {outcome}"
         );
+    }
+
+    #[test]
+    fn a_position_is_lost_when_the_server_says_so_or_keeps_refusing() {
+        let too_old = "broadcast from 100 is not available, last available: 250";
+        for status in [
+            Status::out_of_range(too_old),
+            Status::internal("from_slot is not supported"),
+            Status::invalid_argument("first available slot: 250"),
+            Status::invalid_argument("failed to get replay position for slot 100"),
+            Status::data_loss(""),
+        ] {
+            assert!(loses_position(Some(&status), 1), "{status}");
+        }
+        let other = Status::out_of_range("Error, decoded message length too large");
+        assert!(!loses_position(Some(&other), MAX_REFUSALS - 1));
+        assert!(loses_position(Some(&other), MAX_REFUSALS));
+        assert!(!loses_position(None, 0));
     }
 
     #[tokio::test]

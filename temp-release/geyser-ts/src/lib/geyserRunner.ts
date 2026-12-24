@@ -4,7 +4,11 @@ import type {
   ReconnectEvent,
 } from '@validators-dao/solana-stream-sdk'
 
-import { lostPosition, resourceExhaustedMessage } from '@/lib/grpcStatus'
+import {
+  errorText,
+  refusedPosition,
+  resourceExhaustedMessage,
+} from '@/lib/grpcStatus'
 import { createIdleWatchdog } from '@/lib/idleWatchdog'
 import { createResumePoint } from '@/lib/resumePoint'
 import { createUpdateQueue } from '@/lib/updateQueue'
@@ -14,8 +18,32 @@ import type { SubscribeRequest } from '@/utils/geyser'
 
 const YIELD_EVERY = 1024
 
+/** Some servers do not answer GetSlot, and the stream should not wait for it. */
+const GET_SLOT_TIMEOUT_MS = 3_000
+
+/** A server that refuses a request ends it well within this time, the stream's retries included. */
+const REFUSAL_MS = 30_000
+
 /** A server can count a connection that went silent until it notices, too. */
 const SILENT_CONNECTION_COUNTS_MS = 120_000
+
+/** The answer, or null when there is none in time or it is an error. */
+const answerWithin = async <T>(
+  timeoutMs: number,
+  answer: Promise<T>,
+): Promise<T | null> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs, null)
+  })
+  try {
+    return await Promise.race([answer, timeout])
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 export type UpdateHandler = (update: any) => void | Promise<void>
 
@@ -224,6 +252,8 @@ export const runGeyser = async ({
       let silent = false
       let startsAtTip = false
       let opened = false
+      let reached = false
+      const startedAt = Date.now()
       const watchdog = createIdleWatchdog(idleTimeoutMs)
       watchdog.silence.catch(() => {
         silent = true
@@ -238,12 +268,14 @@ export const runGeyser = async ({
         checkGivenUp()
         const version = await client.getVersion()
         checkGivenUp()
+        reached = true
         // A drop before the first update would leave no position. The server knows one; some
         // servers do not answer this.
         if (resumePoint.fromSlot() === null && !currentRequest.fromSlot) {
-          const answer = await client
-            .getSlot(currentRequest.commitment)
-            .catch(() => null)
+          const answer = await answerWithin(
+            GET_SLOT_TIMEOUT_MS,
+            client.getSlot(currentRequest.commitment),
+          )
           checkGivenUp()
           if (answer) resumePoint.onStart(Number(answer.slot))
           startsAtTip = true
@@ -336,10 +368,17 @@ export const runGeyser = async ({
             { cause: error },
           )
         }
-        // Without a position to give up, OUT_OF_RANGE has another cause: retry as usual.
         const hadPosition =
           resumePoint.fromSlot() !== null || Boolean(currentRequest.fromSlot)
-        const lost = hadPosition ? lostPosition(error) : null
+        let lost = hadPosition ? refusedPosition(error) : null
+        const refused =
+          hadPosition &&
+          reached &&
+          !sawUpdates &&
+          !silent &&
+          exhausted === null &&
+          now - startedAt < REFUSAL_MS
+        if (!lost && resumePoint.onFailure(refused)) lost = { oldestSlot: null }
         if (lost) {
           resumePoint.onLost(lost.oldestSlot, now)
           currentRequest = { ...currentRequest, fromSlot: undefined }
@@ -347,7 +386,7 @@ export const runGeyser = async ({
         const replayFromSlot = resumePoint.fromSlot()
         if (lost) {
           console.warn(
-            `The server no longer has the slot to resume from (${lost.message}). Continuing from slot ${replayFromSlot ?? 'tip'}: updates may be missing.`,
+            `The server does not replay from the slot to resume from (${errorText(error)}). Continuing from slot ${replayFromSlot ?? 'tip'}: updates may be missing.`,
           )
         } else {
           console.error(`Connection failed. Retrying ...`, error)

@@ -6,23 +6,8 @@
 // Error('subscribe stream receive failed') whose `cause` carries tonic's text:
 //   code: 'Some resource has been exhausted', message: "<server message>"
 // @grpc/grpc-js errors carry `code: 8` and `details` instead.
-interface GrpcStatus {
-  code: number
-  name: string
-  tonic: string
-}
-const RESOURCE_EXHAUSTED: GrpcStatus = {
-  code: 8,
-  name: 'RESOURCE_EXHAUSTED',
-  tonic: "code: 'Some resource has been exhausted'",
-}
-// The server no longer holds the slot that `fromSlot` asks for (it keeps a bounded window,
-// 150 slots by default). The same position gets the same answer from then on.
-const OUT_OF_RANGE: GrpcStatus = {
-  code: 11,
-  name: 'OUT_OF_RANGE',
-  tonic: "code: 'Operation was attempted past the valid range'",
-}
+const TONIC_RESOURCE_EXHAUSTED = "code: 'Some resource has been exhausted'"
+const GRPC_RESOURCE_EXHAUSTED = 8
 const QUOTED_MESSAGE = /^, message: ("(?:[^"\\]|\\.)*")/
 
 const unquote = (quoted: string): string => {
@@ -33,8 +18,8 @@ const unquote = (quoted: string): string => {
   }
 }
 
-/** The server's message when `error` carries `status`, else null. */
-const statusMessage = (error: unknown, status: GrpcStatus): string | null => {
+/** The server's message when `error` is a RESOURCE_EXHAUSTED status, else null. */
+export const resourceExhaustedMessage = (error: unknown): string | null => {
   let current: unknown = error
   for (let depth = 0; current != null && depth < 8; depth += 1) {
     const { code, details, message, cause } = current as {
@@ -43,11 +28,16 @@ const statusMessage = (error: unknown, status: GrpcStatus): string | null => {
       message?: unknown
       cause?: unknown
     }
-    if (code === status.code || code === status.name) {
+    if (code === GRPC_RESOURCE_EXHAUSTED || code === 'RESOURCE_EXHAUSTED') {
       return String(details ?? message ?? '')
     }
-    if (typeof message === 'string' && message.startsWith(status.tonic)) {
-      const quoted = message.slice(status.tonic.length).match(QUOTED_MESSAGE)
+    if (
+      typeof message === 'string' &&
+      message.startsWith(TONIC_RESOURCE_EXHAUSTED)
+    ) {
+      const quoted = message
+        .slice(TONIC_RESOURCE_EXHAUSTED.length)
+        .match(QUOTED_MESSAGE)
       return quoted ? unquote(quoted[1]) : message
     }
     current = cause
@@ -55,23 +45,38 @@ const statusMessage = (error: unknown, status: GrpcStatus): string | null => {
   return null
 }
 
-/** The server's message when `error` is a RESOURCE_EXHAUSTED status, else null. */
-export const resourceExhaustedMessage = (error: unknown): string | null =>
-  statusMessage(error, RESOURCE_EXHAUSTED)
+// How servers refuse a `fromSlot` they cannot replay. The status code differs between them and
+// between their versions, so the words decide. The group is the oldest slot they have.
+const REFUSED_POSITION = [
+  /is not available, last available: (\d+)/, // Yellowstone gRPC
+  /from_slot is not supported/, // Yellowstone gRPC without a replay window
+  /first available slot: (\d+)/, // Richat
+  /failed to get replay position for slot/, // Richat
+  /code: 'Unrecoverable data loss or corruption'/, // LaserStream
+]
+
+/** The messages of `error` and its causes, in one line. */
+export const errorText = (error: unknown): string => {
+  const messages: string[] = []
+  let current: any = error
+  for (let depth = 0; current != null && depth < 8; depth += 1) {
+    messages.push(String(current.details ?? current.message ?? current))
+    current = current.cause
+  }
+  return messages.join(': ')
+}
 
 /**
- * Set when the server no longer has the slot that `fromSlot` asked for: its message, and the
- * oldest slot it still has when the message names one, as Yellowstone gRPC does ("broadcast
- * from 100 is not available, last available: 250").
+ * Set when the server cannot replay from the `fromSlot` it was asked for, with the oldest slot
+ * it has when it names one. It gives the same answer from then on.
  */
-export const lostPosition = (
+export const refusedPosition = (
   error: unknown,
-): { message: string; oldestSlot: number | null } | null => {
-  const message = statusMessage(error, OUT_OF_RANGE)
-  // The client reports an update over its size limit with the same status.
-  if (message === null || message.includes('message length too large')) {
-    return null
+): { oldestSlot: number | null } | null => {
+  const text = errorText(error)
+  for (const words of REFUSED_POSITION) {
+    const match = text.match(words)
+    if (match) return { oldestSlot: match[1] ? Number(match[1]) : null }
   }
-  const oldest = message.match(/last available: (\d+)/)
-  return { message, oldestSlot: oldest ? Number(oldest[1]) : null }
+  return null
 }

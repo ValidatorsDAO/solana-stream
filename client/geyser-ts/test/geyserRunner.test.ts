@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 
 import { runGeyser } from '../src/lib/geyserRunner.ts'
 
@@ -85,19 +85,27 @@ const fakeClient = (stream: (request: any) => ScriptedStream) =>
     subscribeWithReconnect: async (request: any) => stream(request),
   }) as any
 
+/** The runner's delays without the wait. Its timeouts shrink as well: turn the watchdog off. */
+const { setTimeout: realSetTimeout } = globalThis
+const skipDelays = (t: TestContext) =>
+  t.mock.method(globalThis, 'setTimeout', (run: () => void, ms = 0) =>
+    realSetTimeout(run, Math.min(ms, 5)),
+  )
+
 /**
  * Runs the runner on one scripted stream per subscription. The one after the last ends it.
  * Returns the `fromSlot` of each subscription and what the handlers saw.
  */
 const runScript = async (
-  streams: Array<() => ScriptedStream>,
+  streams: Array<(() => ScriptedStream) | 'unreachable'>,
   options: Partial<Parameters<typeof runGeyser>[0]> = {},
-  serverSlot?: string,
+  getSlot?: () => Promise<{ slot: string }>,
 ) => {
   const fromSlots: Array<string | undefined> = []
   const seen: string[] = []
   const stopped = runGeyser({
-    onUpdate: (update) => void seen.push(`update:${update.account.slot}`),
+    onUpdate: ({ account }) =>
+      void (account && seen.push(`update:${account.slot}`)),
     onDisconnected: ({ partialBanks, replayFromSlot }) =>
       void seen.push(
         `disconnected:${partialBanks.map((b) => `${b.slot}/${b.bankId}`)}:${replayFromSlot}`,
@@ -105,21 +113,26 @@ const runScript = async (
     onUpdatesLost: ({ replayFromSlot }) =>
       void seen.push(`lost:${replayFromSlot}`),
     createClient: () => {
+      if (streams[0] === 'unreachable') {
+        streams.shift()
+        throw new Error('failed to connect to gRPC endpoint')
+      }
       const client = fakeClient((request) => {
         fromSlots.push(request.fromSlot)
-        const next = streams.shift()
+        const next = streams.shift() as (() => ScriptedStream) | undefined
         return next ? next() : new ScriptedStream([], napiResourceExhausted())
       })
-      if (serverSlot) client.getSlot = async () => ({ slot: serverSlot })
+      if (getSlot) client.getSlot = getSlot
       return client
     },
     request: REQUEST,
     logSubscriptions: false,
+    idleTimeoutMs: 0,
     ...options,
   })
   await Promise.race([
     assert.rejects(stopped, /RESOURCE_EXHAUSTED/),
-    new Promise((resolve) => setTimeout(resolve, 10000).unref()),
+    new Promise((resolve) => realSetTimeout(resolve, 10000).unref()),
   ])
   return { fromSlots, seen }
 }
@@ -358,6 +371,7 @@ const napiOutOfRange = (message: string) =>
 test('a position the server no longer has moves to the oldest slot it has, then to the tip, and the handler is told', async (t) => {
   t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
+  skipDelays(t)
   const refuse = (slot: number, oldest: number) => () =>
     new ScriptedStream(
       [],
@@ -382,8 +396,10 @@ test('a position the server no longer has moves to the oldest slot it has, then 
 test('a drop before the first update resumes from where the chain was, or is told', async (t) => {
   t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
+  skipDelays(t)
   const drop = () => new ScriptedStream([], napiUnavailable())
-  const known = await runScript([drop], {}, '1000')
+  const at1000 = async () => ({ slot: '1000' })
+  const known = await runScript([drop], {}, at1000)
   assert.deepEqual(known.fromSlots, [undefined, '1000'])
   assert.deepEqual(known.seen, [])
 
@@ -391,11 +407,33 @@ test('a drop before the first update resumes from where the chain was, or is tol
   assert.deepEqual(unknown.fromSlots, [undefined, undefined])
   assert.deepEqual(unknown.seen, ['lost:null'])
 
+  // A server that never answers GetSlot does not hold the stream up.
+  const noAnswer = await runScript([drop], {}, () => new Promise(() => {}))
+  assert.deepEqual(noAnswer.fromSlots, [undefined, undefined])
+  assert.deepEqual(noAnswer.seen, ['lost:null'])
+
+  // Nothing was open yet, so nothing is lost.
+  const neverOpened = await runScript([
+    () => {
+      throw napiUnavailable()
+    },
+  ])
+  assert.deepEqual(neverOpened.seen, [])
+
+  // At confirmed, a processed slot says nothing about the content.
+  const slotUpdate = { type: 'Update', update: { slot: { slot: '2000' } } }
+  const confirmed = await runScript(
+    [() => new ScriptedStream([slotUpdate], napiUnavailable())],
+    { request: { ...REQUEST, commitment: 1 } },
+    at1000,
+  )
+  assert.deepEqual(confirmed.fromSlots, [undefined, '1000'])
+
   // The stream reconnected by itself, at the tip.
   const early = await runScript(
     [() => new ScriptedStream([disconnected([])], napiUnavailable())],
     {},
-    '1000',
+    at1000,
   )
   assert.deepEqual(early.seen, ['disconnected::null', 'lost:null'])
 })
@@ -422,8 +460,35 @@ test('a silence long after an update does not report its bank', async (t) => {
   assert.deepEqual(seen, ['update:500', 'update:600'])
 })
 
-test('an update over the size limit does not give up the position', async (t) => {
+test('a slot that the server keeps refusing is given up, whatever it says', async (t) => {
+  t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
+  skipDelays(t)
+  // The client reports its own reconnects, and a server can ping before it refuses.
+  const refuse = () =>
+    new ScriptedStream(
+      [disconnected([], '499'), { type: 'Update', update: { ping: {} } }],
+      napiStatus('Internal error', 'some other words'),
+    )
+  const { fromSlots, seen } = await runScript([
+    () => new ScriptedStream([accountUpdate('500')], napiUnavailable()),
+    // A network that is down says nothing about the position.
+    ...Array(6).fill('unreachable'),
+    ...Array(5).fill(refuse),
+    () => new ScriptedStream([accountUpdate('900')], napiUnavailable()),
+  ])
+  assert.deepEqual(fromSlots, [
+    undefined,
+    ...Array(5).fill('499'),
+    undefined,
+    '899',
+  ])
+  assert.equal(seen.filter((event) => event === 'lost:null').length, 1)
+})
+
+test('an error that does not blame the position keeps it', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  skipDelays(t)
   const { fromSlots, seen } = await runScript([
     () =>
       new ScriptedStream(
@@ -432,9 +497,11 @@ test('an update over the size limit does not give up the position', async (t) =>
           'Error, decoded message length too large: found 5 bytes, the limit is: 4 bytes',
         ),
       ),
+    // Richat, to a client that reads too slowly.
+    () => new ScriptedStream([accountUpdate('501')], napiOutOfRange('lagged')),
   ])
-  assert.deepEqual(fromSlots, [undefined, '499'])
-  assert.deepEqual(seen, ['update:500'])
+  assert.deepEqual(fromSlots, [undefined, '499', '500'])
+  assert.deepEqual(seen, ['update:500', 'update:501'])
 })
 
 test('a stream that falls silent is replaced; pings alone keep it', async (t) => {
@@ -527,6 +594,7 @@ test('an attempt that the runner gave up on opens no stream later', async (t) =>
 test('a new subscription replays from the slot the stream named, not from the last update', async (t) => {
   t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
+  skipDelays(t)
   // Filters that match rarely: the last update is long gone, the chain is at 5000.
   const { fromSlots, seen } = await runScript([
     () =>
