@@ -36,9 +36,9 @@ connection:
   than the same bank delivered live, with the same final state.
 - The server keeps a bounded replay window (150 slots by default, about a minute). An
   outage longer than that cannot be replayed: the server answers the `from_slot` with
-  `OUT_OF_RANGE`, and keeps doing so. Subscribe again without it, and load what you missed
-  over RPC. The sample runners do the first and tell your handler, with a `Disconnected`
-  event that names no replay slot.
+  `OUT_OF_RANGE`, and keeps doing so. Subscribe again from the oldest slot it has, which the
+  message names, or without a slot, and load what you missed over RPC. The sample runners
+  do the first and tell your handler (`onUpdatesLost`, `StreamEvent::UpdatesLost`).
 - The retry budget is `max_retries` reconnects in a row; a connection that delivers a
   block, block footer or block meta refills it. When it is spent, the stream ends with the
   last error. Subscribe again, with `from_slot` set to the last event's `replay_from_slot`

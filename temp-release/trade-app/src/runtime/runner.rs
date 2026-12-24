@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio::time::timeout;
+use tokio::time::{error::Elapsed, timeout, Instant};
 use tonic::transport::ClientTlsConfig;
 use tonic::{Code, Status};
 
@@ -22,11 +22,15 @@ use tonic::{Code, Status};
 /// replays (150 slots by default, about 60 s).
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// A server can count a connection that went silent until it notices, too.
+const SILENT_CONNECTION_COUNTS: Duration = Duration::from_secs(120);
+
 /// Streams updates into `updates_tx`, reconnecting with `from_slot` after every
 /// disconnect or silence. When the server no longer has that slot, it logs a warning and
-/// continues at the live tip: the updates in between are lost. Returns only when the server
-/// rejects the subscription in a way a reconnect cannot fix (see [`status_of`]); the error
-/// carries the server's message.
+/// continues at the live tip, not at the oldest slot the server has: this app trades on what
+/// it receives, and should not act on minute-old events. Returns only when the server rejects
+/// the subscription in a way a reconnect cannot fix (see [`status_of`]); the error carries the
+/// server's message.
 pub async fn run_geyser_stream(
     grpc_endpoint: String,
     x_token: Option<String>,
@@ -58,7 +62,10 @@ async fn run_with_idle_timeout(
         ..ExponentialBackoff::default()
     };
 
+    let mut silent_connection_until = Instant::now();
+
     loop {
+        let slot_before = tracked_slot.load(Ordering::Relaxed);
         let stream_result = {
             let grpc_endpoint = grpc_endpoint.clone();
             let x_token = x_token.clone();
@@ -82,8 +89,8 @@ async fn run_with_idle_timeout(
                                 builder = builder.x_token(Some(token))?;
                             }
                             if grpc_endpoint.starts_with("https://") {
-                                builder =
-                                    builder.tls_config(ClientTlsConfig::new().with_native_roots())?;
+                                builder = builder
+                                    .tls_config(ClientTlsConfig::new().with_native_roots())?;
                             }
                             builder
                                 .connect_timeout(idle_timeout)
@@ -107,8 +114,6 @@ async fn run_with_idle_timeout(
                     .await
                     .context("subscribing took too long")??;
                 sink.send(subscribe_request).await?;
-
-                let mut saw_non_heartbeat = false;
 
                 while let Some(message) =
                     timeout(idle_timeout, stream.next())
@@ -138,7 +143,6 @@ async fn run_with_idle_timeout(
                             }
 
                             update_tracked_slot(&update, &tracked_slot);
-                            saw_non_heartbeat = true;
 
                             if let Err(err) = updates_tx.try_send(update) {
                                 warn!("Dropping update due to full channel: {:?}", err);
@@ -151,16 +155,26 @@ async fn run_with_idle_timeout(
                 }
 
                 info!("Stream ended, reconnecting...");
-                Ok::<bool, anyhow::Error>(saw_non_heartbeat)
+                Ok::<(), anyhow::Error>(())
             }
         }
         .await;
 
+        // The stream made progress: the next failure starts with a short delay again.
+        if tracked_slot.load(Ordering::Relaxed) > slot_before {
+            reconnect_backoff.reset();
+            silent_connection_until = Instant::now();
+        }
         match stream_result {
-            Ok(true) => reconnect_backoff.reset(),
-            Ok(false) => {}
+            Ok(()) => {}
             Err(e) => {
-                if let Some(status) = status_of(&e, Code::ResourceExhausted) {
+                if e.is::<Elapsed>() {
+                    silent_connection_until = Instant::now() + SILENT_CONNECTION_COUNTS;
+                }
+                // Right after a silence, a limit on streams can still count the old connection.
+                if let Some(status) = status_of(&e, Code::ResourceExhausted)
+                    .filter(|_| Instant::now() >= silent_connection_until)
+                {
                     return Err(anyhow::anyhow!(
                         "the gRPC server ended the subscription with {:?}: {}. Not reconnecting: \
                          the server rejects the same request again. Send a smaller request \
@@ -169,8 +183,11 @@ async fn run_with_idle_timeout(
                         status.message()
                     ));
                 }
+                // The client reports an update over its size limit with the same status.
                 let had_position = tracked_slot.load(Ordering::Relaxed) > 0;
-                match status_of(&e, Code::OutOfRange).filter(|_| had_position) {
+                match status_of(&e, Code::OutOfRange)
+                    .filter(|s| had_position && !s.message().contains("message length too large"))
+                {
                     Some(status) => {
                         warn!(
                             "The server no longer has the slot to resume from ({}). Continuing \
@@ -479,24 +496,47 @@ mod tests {
     #[tokio::test]
     async fn a_stream_that_falls_silent_is_replaced_and_pings_alone_keep_it() {
         let started = tokio::time::Instant::now();
-        let (from_slots, _) = run_until(2, Duration::from_millis(400), |_| {
-            let pings = stream::iter(0..5).then(|_| async {
-                tokio::time::sleep(Duration::from_millis(150)).await;
-                update(UpdateOneof::Ping(SubscribeUpdatePing {}))
-            });
-            Box::pin(
-                stream::iter([slot(500)])
-                    .chain(pings)
-                    .chain(stream::pending()),
-            )
+        let (from_slots, _) = run_until(3, Duration::from_millis(400), |call| match call {
+            0 => {
+                let pings = stream::iter(0..5).then(|_| async {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    update(UpdateOneof::Ping(SubscribeUpdatePing {}))
+                });
+                Box::pin(
+                    stream::iter([slot(500)])
+                        .chain(pings)
+                        .chain(stream::pending()),
+                )
+            }
+            // The server still counts the silent connection against a limit.
+            1 => Box::pin(stream::iter([Err(Status::resource_exhausted(
+                "too many streams",
+            ))])),
+            _ => Box::pin(stream::pending()),
         })
         .await;
-        assert_eq!(from_slots, [None, Some(499)]);
-        // 750 ms of pings, then 400 ms of silence, before the runner's own delay.
+        assert_eq!(from_slots, [None, Some(499), Some(499)]);
+        // 750 ms of pings, then 400 ms of silence, before the runner's own delays.
         let elapsed = started.elapsed();
         assert!(
             elapsed >= Duration::from_millis(1100),
             "replaced after {elapsed:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn the_delay_starts_over_after_a_stream_that_made_progress() {
+        let started = tokio::time::Instant::now();
+        let (from_slots, _) = run_until(8, IDLE_TIMEOUT, |call| {
+            Box::pin(stream::iter([
+                slot(500 + call as u64),
+                Err(Status::unavailable("connection reset")),
+            ]))
+        })
+        .await;
+        assert_eq!(from_slots.len(), 8);
+        // Seven delays of 0.25 s to 0.75 s. Growing by half each time, they take 8 s or more.
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(6), "took {elapsed:?}");
     }
 }

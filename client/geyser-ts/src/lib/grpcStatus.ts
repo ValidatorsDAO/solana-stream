@@ -59,6 +59,19 @@ const statusMessage = (error: unknown, status: GrpcStatus): string | null => {
 export const resourceExhaustedMessage = (error: unknown): string | null =>
   statusMessage(error, RESOURCE_EXHAUSTED)
 
-/** The server's message when `error` is an OUT_OF_RANGE status, else null. */
-export const outOfRangeMessage = (error: unknown): string | null =>
-  statusMessage(error, OUT_OF_RANGE)
+/**
+ * Set when the server no longer has the slot that `fromSlot` asked for: its message, and the
+ * oldest slot it still has when the message names one, as Yellowstone gRPC does ("broadcast
+ * from 100 is not available, last available: 250").
+ */
+export const lostPosition = (
+  error: unknown,
+): { message: string; oldestSlot: number | null } | null => {
+  const message = statusMessage(error, OUT_OF_RANGE)
+  // The client reports an update over its size limit with the same status.
+  if (message === null || message.includes('message length too large')) {
+    return null
+  }
+  const oldest = message.match(/last available: (\d+)/)
+  return { message, oldestSlot: oldest ? Number(oldest[1]) : null }
+}

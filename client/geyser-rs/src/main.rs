@@ -1,11 +1,10 @@
 use crate::handlers::processor::process_updates;
-use crate::runtime::runner::run_geyser_stream;
+use crate::runtime::runner::{run_geyser_stream, StreamEvent};
 use crate::runtime::settings::Settings;
 use crate::runtime::subscription::build_subscribe_request;
 use crate::utils::blocktime::{create_transactions_by_slot, latency_monitor_task, BlockTimeCache};
 use crate::utils::config::Config;
 use dotenvy::dotenv;
-use solana_stream_sdk::GeyserReconnectEvent;
 use std::sync::atomic::AtomicU64;
 use std::{fs, sync::Arc};
 use tokio::sync::mpsc;
@@ -32,7 +31,7 @@ async fn main() -> Result<(), anyhow::Error> {
     let transactions_by_slot = create_transactions_by_slot();
     let block_time_cache = BlockTimeCache::new(&settings.rpc_endpoint);
     let tracked_slot = Arc::new(AtomicU64::new(0));
-    let (events_tx, events_rx) = mpsc::channel::<GeyserReconnectEvent>(UPDATE_CHANNEL_CAPACITY);
+    let (events_tx, events_rx) = mpsc::channel::<StreamEvent>(UPDATE_CHANNEL_CAPACITY);
 
     let latency_handle = {
         let block_time_cache = block_time_cache.clone();

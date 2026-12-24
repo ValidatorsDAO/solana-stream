@@ -36,16 +36,16 @@ const onUpdate = (update: any) => {
 // The connection dropped while these banks were in flight: you hold part of their content.
 // Drop what you derived from them; the replay resends them whole. A replay also resends
 // banks you already hold whole, so keep your handling idempotent.
-const onDisconnected = ({
-  partialBanks,
-  replayFromSlot,
-}: DisconnectedEvent) => {
+const onDisconnected = ({ partialBanks }: DisconnectedEvent) => {
   for (const bank of partialBanks) {
     receivedTransactions.delete(Number(bank.slot))
   }
-  if (replayFromSlot === null) {
-    // TODO: Nothing resends the updates in between. Load the current state again here.
-  }
+}
+
+// After a long cut the server no longer has the updates you missed, and nothing resends them.
+const onUpdatesLost = () => {
+  // TODO: Load the current state again here, over RPC for example. When an update then
+  // carries an older slot than what you loaded, keep what you loaded.
 }
 
 const main = async () => {
@@ -53,6 +53,7 @@ const main = async () => {
     await runGeyser({
       onUpdate,
       onDisconnected,
+      onUpdatesLost,
       createClient: createEnvClient,
       request: getSubscribeRequest(),
       ...loadRuntimeConfig(),

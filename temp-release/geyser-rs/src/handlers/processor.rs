@@ -1,16 +1,23 @@
+use crate::runtime::runner::StreamEvent;
 use crate::utils::blocktime::{prepare_log_message, TransactionsBySlot};
-use solana_stream_sdk::{GeyserDisconnected, GeyserReconnectEvent, GeyserSubscribeUpdate};
+use solana_stream_sdk::{GeyserDisconnected, GeyserSubscribeUpdate};
 use tokio::sync::mpsc;
 
 pub async fn process_updates(
-    mut events_rx: mpsc::Receiver<GeyserReconnectEvent>,
+    mut events_rx: mpsc::Receiver<StreamEvent>,
     transactions_by_slot: TransactionsBySlot,
 ) {
     while let Some(event) = events_rx.recv().await {
         match event {
-            GeyserReconnectEvent::Update(update) => handle_update(&update, &transactions_by_slot),
-            GeyserReconnectEvent::Disconnected(disconnected) => {
+            StreamEvent::Update(update) => handle_update(&update, &transactions_by_slot),
+            StreamEvent::Disconnected(disconnected) => {
                 handle_disconnect(&disconnected, &transactions_by_slot)
+            }
+            StreamEvent::UpdatesLost { .. } => {
+                // TODO: After a long cut the server no longer has the updates you missed, and
+                // nothing resends them. Load the current state again here, over RPC for
+                // example. When an update then carries an older slot than what you loaded,
+                // keep what you loaded.
             }
         }
     }
@@ -30,9 +37,5 @@ fn handle_disconnect(disconnected: &GeyserDisconnected, transactions_by_slot: &T
     // you already hold whole, so make your handling idempotent.
     for bank in &disconnected.partial_banks {
         transactions_by_slot.remove(&bank.slot);
-    }
-    if disconnected.replay_from_slot.is_none() {
-        // TODO: The stream continues at the live tip, and nothing resends the updates in
-        // between. Load the current state again here.
     }
 }

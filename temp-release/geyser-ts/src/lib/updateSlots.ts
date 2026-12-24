@@ -1,3 +1,5 @@
+import type { BankRef } from '@validators-dao/solana-stream-sdk'
+
 const toSlotNumber = (value: unknown): number | null => {
   if (typeof value !== 'string' && typeof value !== 'number') {
     return null
@@ -15,4 +17,14 @@ export const getUpdateSlot = (update: any): number | null => {
     toSlotNumber(update?.blockMeta?.slot) ??
     toSlotNumber(update?.entry?.slot)
   )
+}
+
+/** The bank that an account write, transaction or entry belongs to, read from the message. */
+export const getUpdateBank = (update: any): BankRef | null => {
+  const content =
+    update?.transaction ??
+    update?.account ??
+    update?.transactionStatus ??
+    update?.entry
+  return content?.slot == null || content.bankId == null ? null : content
 }

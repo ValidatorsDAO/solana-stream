@@ -49,7 +49,8 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
 
 - Reconnecting subscription `subscribeWithReconnect()` (`@triton-one/yellowstone-grpc` 10): replays from the last confirmed slot and emits `{ type: 'Disconnected', partialBanks, replayFromSlot }` for each dropped connection
 - Ping/Pong handling to keep Yellowstone gRPC streams alive
-- Exponential reconnect backoff plus `fromSlot` gap recovery, sent as the first request of each new stream. After a long cut (about a minute) the server no longer has that slot and answers `OUT_OF_RANGE`: subscribe again without `fromSlot`, and load what you missed over RPC. The linked runner does the first and tells your handler
+- Exponential reconnect backoff plus `fromSlot` gap recovery, sent as the first request of each new stream. After a long cut (about a minute) the server no longer has that slot and answers `OUT_OF_RANGE`: subscribe again from the oldest slot it has, which the message names, or without `fromSlot`, and load what you missed over RPC. The linked runner does the first and tells your handler
+- Subscribes again when nothing arrives for 30 s, not even the server's ping
 - Stops with the server's message when a request is rejected with `RESOURCE_EXHAUSTED` (larger than the server accepts) instead of reconnecting
 - Bounded in-memory queue with drop logging for backpressure safety
 - Update subscriptions by writing a new request to the stream (no reconnect). From Yellowstone gRPC 17 the server ignores `fromSlot` in such a request: only the first request of a stream replays, so open a new stream to replay ([Yellowstone gRPC 17](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/alpenglow.md#yellowstone-grpc-17-agave-44))
