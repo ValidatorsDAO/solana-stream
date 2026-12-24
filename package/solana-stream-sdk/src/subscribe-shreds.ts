@@ -14,7 +14,12 @@ export enum ShredsClientCommitmentLevel {
 export interface ShredsRequest {
   accounts?: Record<
     string,
-    { account?: string[]; owner?: string[]; nonemptyTxnSignature?: boolean }
+    {
+      account?: string[]
+      owner?: string[]
+      /** Sent as false when left out. */
+      nonemptyTxnSignature?: boolean
+    }
   >
   transactions?: Record<
     string,

@@ -35,7 +35,7 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
 ## What's New in v4.2.0
 
 - `decodeEntries` decodes the `entries` bytes of a Shreds update into typed objects with one shape for legacy, v0 and v1 transactions. In what `decodeSolanaEntries` returns, `accountKeys` of a legacy or v0 message starts with its length, so `accountKeys[programIdIndex]` is the wrong account. `decodeSolanaEntries` is unchanged; move to `decodeEntries` ([below](#decoding-entries)).
-- `subscribeShreds` streams entries with types. Your application learns that a stream ended and why, `reconnect: true` subscribes again, and `close()` ends the subscription ([below](#shreds-client)). `ShredsClient` is unchanged: a stream that ends still only writes a line to stderr there, and nothing subscribes again.
+- `subscribeShreds` streams entries with types. Your application learns that a stream ended and why, `reconnect: true` subscribes again, and `close()` ends the subscription ([below](#shreds-client)). `ShredsClient` keeps its types and arguments. A stream that ends now also writes a line to stderr there; nothing subscribes again.
 - `@triton-one/yellowstone-grpc` 10.1.0.
 
 ## What's New in v4.1.0
