@@ -48,5 +48,5 @@ Without the blocks of `inputs/data/`, `time` takes the sample. Both measure the 
 
 Two things to know when you read the numbers:
 
-- `solana-ledger` must stay out of the package that measures, and out of the command that runs it (use `-p`, not `--workspace`). It turns on the SIMD code of `reed-solomon-erasure` for the whole build, which a user of the SDK does not get. CI checks this.
+- `solana-ledger` must stay out of the package that measures, and out of the command that runs it (use `-p`, not `--workspace`). It turns on features of shared crates for the whole build, which a user of the SDK does not get, like `simd-accel` of `reed-solomon-erasure`. CI looks for that one.
 - Valgrind has no SHA instructions, so SHA-256 takes a slow path there. It is a large part of the count for reordered and lossy shreds, and a small one on a processor that has them. To compare two versions on those, take the count per function and leave `sha2` out: `callgrind_annotate target/gungraun/solana-stream-bench/instructions/all/shreds_to_transactions.lossy/*.out`.
