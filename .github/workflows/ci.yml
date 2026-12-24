@@ -182,9 +182,9 @@ jobs:
         run: |
           cargo test -p solana-stream-bench --bench time --locked
           cargo test -p solana-stream-bench --bench instructions --no-run --locked
-      # solana-ledger would turn it on, and the benchmarks would measure an SDK that its users
-      # do not have.
-      - name: The benchmarks have no SIMD in reed-solomon-erasure
+      # solana-ledger turns on features of shared crates, and the benchmarks would measure an
+      # SDK that its users do not have. This feature tells that it got in.
+      - name: The benchmarks are built without solana-ledger's features
         run: |
           features=$(cargo tree -p solana-stream-bench -e features -i reed-solomon-erasure --locked)
           echo "$features"
@@ -202,6 +202,20 @@ jobs:
           set -o pipefail
           cargo tree -p solana-stream-sdk --features udp -e normal,build --target all \
             --locked --prefix none | bash scripts/check-udp-deps.sh
+
+  rust-arm64:
+    name: Rust UDP repair (ARM64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The repair multiplies with NEON here. This package tests it on mainnet transactions,
+      # with a fifth of the shreds missing, and builds no solana-ledger.
+      - run: cargo test -p solana-stream-bench --lib --locked
 
   rust-starters:
     name: Rust starters (temp-release, published SDK)

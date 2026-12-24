@@ -40,6 +40,7 @@ use solana_signature::{Signature, SIGNATURE_BYTES};
 use thiserror::Error;
 
 mod fec;
+mod field;
 mod merkle;
 pub use fec::recover_fec_set;
 pub(crate) use fec::FecData;
