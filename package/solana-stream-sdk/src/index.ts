@@ -43,22 +43,12 @@ export {
 } from './geyser-client'
 
 import { createRequire } from 'node:module'
-import { toDecodedEntries, type DecodedEntry } from './decode-entries'
 const require = createRequire(import.meta.url)
 const { decodeSolanaEntries } = require('@validators-dao/solana-entry-decoder')
 
 const { ShredsClient } = require('@validators-dao/solana-shreds-client')
 
-/**
- * Decodes the `entries` bytes of a Shreds update.
- *
- * Every message version comes back in the same shape, and `programIdIndex` and `accounts`
- * index `accountKeys` directly. An Alpenglow block marker comes back as an empty list:
- * `classifyBlockMarker` tells one from an empty batch. Throws when `data` is neither.
- */
-export const decodeEntries = (data: Uint8Array): DecodedEntry[] =>
-  toDecodedEntries(decodeSolanaEntries(data))
-
+export { decodeEntries } from './decode-entries'
 export type {
   DecodedAddressTableLookup,
   DecodedEntry,

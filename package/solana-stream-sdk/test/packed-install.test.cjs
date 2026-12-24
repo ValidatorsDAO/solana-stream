@@ -37,12 +37,9 @@ const project = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-sdk-'))
 const run = (command, args, options) =>
   execFileSync(command, args, { cwd: project, encoding: 'utf8', ...options })
 /** Runs an ES module in the project and parses what it prints. */
-const runModule = (code, input) =>
+const runModule = (code, input, timeout = 20_000) =>
   JSON.parse(
-    run('node', ['--input-type=module', '-e', code], {
-      input,
-      timeout: 20_000,
-    }),
+    run('node', ['--input-type=module', '-e', code], { input, timeout }),
   )
 
 before(() => {
@@ -78,7 +75,8 @@ test('the packed SDK loads in an empty project, and its macOS addons load on mac
   assert.deepEqual(loaded, ['function', 'function', 0])
 })
 
-test('decodeEntries gives every message version the same shape, with indexes that fit accountKeys', () => {
+/** An entry with a legacy, a v0 and two v1 transactions, and the parts it is made of. */
+const everyVersion = () => {
   const hash = Buffer.alloc(32, 9)
   const [account, program, table] = [1, 2, 3].map((n) => Buffer.alloc(32, n))
   // 200 bytes of data: its length takes two bytes on the wire.
@@ -113,7 +111,12 @@ test('decodeEntries gives every message version the same shape, with indexes tha
     ...[...signed(body), ...signed(v0), v1.message, v1.signature],
     ...[v1Full, sign(null, v1Full, privateKey)],
   ])
+  return { hash, account, program, table, data, body, v0, v1, v1Full, wire }
+}
 
+test('decodeEntries gives every message version the same shape, with indexes that fit accountKeys', () => {
+  const { hash, account, program, table, data, body, v0, v1, v1Full, wire } =
+    everyVersion()
   const [entry] = runModule(
     `
     import { readFileSync } from 'node:fs'
@@ -195,6 +198,16 @@ test('decodeEntries gives every message version the same shape, with indexes tha
       },
     },
   ])
+})
+
+test('decodeEntries reads and refuses the same bytes as the native decoder', () => {
+  const code = fs.readFileSync(
+    path.join(__dirname, 'fixtures/damaged-entries.mjs'),
+    'utf8',
+  )
+  const { decoded, refused } = runModule(code, everyVersion().wire, 60_000)
+  // Both have to happen, or the comparison says little.
+  assert.ok(decoded > 1000 && refused > 1000, `${decoded}, ${refused}`)
 })
 
 test('subscribeShreds delivers entries, tells why a stream ended, reconnects and closes', () => {
