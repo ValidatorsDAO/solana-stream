@@ -83,6 +83,38 @@ test('the end of a stream, and a server that is not there, reach the application
   assert.equal(refused.statuses[0].retryInMs, undefined)
 })
 
+test('subscribeEntriesBinary hands over the bytes, and the rest works as with JSON', async (t) => {
+  // Slot 300, a length of 200: both take two bytes. Every value of a byte is in there.
+  const entries = Buffer.from(
+    Array.from({ length: 200 }, (_, i) => (i * 7) % 256),
+  )
+  const head = Buffer.from([0, 0, 0, 0, 206, 8, 0xac, 2, 18, 0xc8, 1])
+  const endpoint = await serve((stream) =>
+    stream.end(Buffer.concat([head, entries, frame(1)])),
+  )
+  const updates = []
+  const statuses = []
+  await new Promise((resolve) => {
+    const stream = new ShredsClient(endpoint).subscribeEntriesBinary(
+      '{}',
+      (error, update) => {
+        updates.push(error ?? update)
+        if (updates.length + statuses.length === 4) resolve()
+      },
+      (status) => {
+        statuses.push(status)
+        if (updates.length + statuses.length === 4) resolve()
+      },
+    )
+    t.after(() => stream.close())
+  })
+  assert.deepStrictEqual(updates, [
+    { slot: 300, entries: new Uint8Array(entries) },
+    { slot: 1, entries: new Uint8Array(0) },
+  ])
+  assert.deepEqual(statuses, [connected, ended])
+})
+
 test('an argument in the wrong place throws', () => {
   const client = new ShredsClient('http://127.0.0.1:1')
   const options = { reconnect: true }

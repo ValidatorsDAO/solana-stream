@@ -1,22 +1,19 @@
 use futures::StreamExt;
 use napi::{
-    bindgen_prelude::{spawn, Function, Unknown},
+    bindgen_prelude::{spawn, Function, Uint8Array, Unknown},
     threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
     tokio::{task::AbortHandle, time},
     Error, JsValue, Result, Status, ValueType,
 };
 use napi_derive::napi;
-use serde::{Deserialize, Serialize};
-use solana_stream_sdk::{
-    CommitmentLevel as SDKCommitmentLevel, ShredstreamClient, SubscribeEntriesRequest,
-    SubscribeRequestFilterAccounts, SubscribeRequestFilterSlots,
-    SubscribeRequestFilterTransactions,
-};
+use serde::Serialize;
+use solana_stream_sdk::{ShredstreamClient, SubscribeEntriesRequest};
 use std::{
-    collections::HashMap,
     sync::Once,
     time::{Duration, Instant},
 };
+
+mod request;
 
 /// Shreds never pause for long, so a longer silence means that the connection is gone.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -34,69 +31,6 @@ fn install_rustls_provider() {
             .install_default()
             .expect("install rustls default crypto provider");
     });
-}
-
-#[napi]
-#[derive(Deserialize)]
-pub enum CommitmentLevel {
-    Processed,
-    Confirmed,
-    Finalized,
-}
-
-impl From<CommitmentLevel> for SDKCommitmentLevel {
-    fn from(level: CommitmentLevel) -> Self {
-        match level {
-            CommitmentLevel::Processed => SDKCommitmentLevel::Processed,
-            CommitmentLevel::Confirmed => SDKCommitmentLevel::Confirmed,
-            CommitmentLevel::Finalized => SDKCommitmentLevel::Finalized,
-        }
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct SimpleFilterAccounts {
-    #[serde(default)]
-    pub account: Vec<String>,
-    #[serde(default)]
-    pub owner: Vec<String>,
-    #[serde(default)]
-    pub filters: Vec<String>,
-    #[serde(default)]
-    pub nonempty_txn_signature: Option<bool>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct SimpleFilterTransactions {
-    #[serde(default)]
-    pub account_include: Vec<String>,
-    #[serde(default)]
-    pub account_exclude: Vec<String>,
-    #[serde(default)]
-    pub account_required: Vec<String>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct SimpleFilterSlots {
-    #[serde(default)]
-    pub filter_by_commitment: Option<bool>,
-    #[serde(default)]
-    pub interslot_updates: Option<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SimpleEntriesRequest {
-    #[serde(default)]
-    pub accounts: Option<HashMap<String, SimpleFilterAccounts>>,
-    #[serde(default)]
-    pub transactions: Option<HashMap<String, SimpleFilterTransactions>>,
-    #[serde(default)]
-    pub slots: Option<HashMap<String, SimpleFilterSlots>>,
-    pub commitment: Option<CommitmentLevel>,
 }
 
 #[napi(object)]
@@ -136,8 +70,19 @@ impl ShredsStream {
     }
 }
 
-/// Called as `(error, json)`.
-type EntriesCallback = ThreadsafeFunction<String>;
+/// One message of the stream.
+#[napi(object, object_from_js = false)]
+pub struct ShredsUpdate {
+    pub slot: i64,
+    /// The serialized entries.
+    pub entries: Uint8Array,
+}
+
+/// Called as `(error, json)` or `(error, update)`.
+enum EntriesCallback {
+    Json(ThreadsafeFunction<String>),
+    Binary(ThreadsafeFunction<ShredsUpdate>),
+}
 /// Called as `(status)`.
 type StatusCallback =
     ThreadsafeFunction<ShredsStreamStatus, Unknown<'static>, ShredsStreamStatus, Status, false>;
@@ -183,10 +128,50 @@ impl ShredsClient {
         options: Option<ShredsStreamOptions>,
     ) -> Result<ShredsStream> {
         check_function(&on_receive_callback, "onReceiveCallback")?;
-        let on_receive_callback: EntriesCallback = on_receive_callback
+        let on_receive_callback = on_receive_callback
             .build_threadsafe_function()
             .callee_handled::<true>()
             .build()?;
+        self.subscribe(
+            request_json,
+            EntriesCallback::Json(on_receive_callback),
+            on_status_callback,
+            options,
+        )
+    }
+
+    /// Like `subscribeEntries`, but the callback gets the bytes of the entries as they
+    /// arrived, and not as the numbers of a JSON text.
+    #[napi]
+    pub fn subscribe_entries_binary(
+        &self,
+        request_json: String,
+        #[napi(ts_arg_type = "(err: Error | null, arg: ShredsUpdate) => any")]
+        on_receive_callback: Function<'_, ShredsUpdate, Unknown<'static>>,
+        #[napi(ts_arg_type = "((status: ShredsStreamStatus) => void) | undefined | null")]
+        on_status_callback: Option<Function<'_, ShredsStreamStatus, Unknown<'static>>>,
+        options: Option<ShredsStreamOptions>,
+    ) -> Result<ShredsStream> {
+        check_function(&on_receive_callback, "onReceiveCallback")?;
+        let on_receive_callback = on_receive_callback
+            .build_threadsafe_function()
+            .callee_handled::<true>()
+            .build()?;
+        self.subscribe(
+            request_json,
+            EntriesCallback::Binary(on_receive_callback),
+            on_status_callback,
+            options,
+        )
+    }
+
+    fn subscribe(
+        &self,
+        request_json: String,
+        on_receive_callback: EntriesCallback,
+        on_status_callback: Option<Function<'_, ShredsStreamStatus, Unknown<'static>>>,
+        options: Option<ShredsStreamOptions>,
+    ) -> Result<ShredsStream> {
         let on_status_callback: Option<StatusCallback> = on_status_callback
             .map(|callback| {
                 check_function(&callback, "onStatusCallback")?;
@@ -196,64 +181,7 @@ impl ShredsClient {
         install_rustls_provider();
         let endpoint = self.endpoint.clone();
 
-        let request: SimpleEntriesRequest = serde_json::from_str(&request_json)
-            .map_err(|e| Error::from_reason(format!("JSON parse error: {}", e)))?;
-
-        let sdk_request = SubscribeEntriesRequest {
-            accounts: request
-                .accounts
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(key, value)| {
-                    (
-                        key,
-                        SubscribeRequestFilterAccounts {
-                            account: value.account,
-                            owner: value.owner,
-                            filters: vec![],
-                            nonempty_txn_signature: Some(
-                                value.nonempty_txn_signature.unwrap_or_default(),
-                            ),
-                        },
-                    )
-                })
-                .collect(),
-
-            transactions: request
-                .transactions
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(key, value)| {
-                    (
-                        key,
-                        SubscribeRequestFilterTransactions {
-                            account_include: value.account_include,
-                            account_exclude: value.account_exclude,
-                            account_required: value.account_required,
-                        },
-                    )
-                })
-                .collect(),
-
-            slots: request
-                .slots
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(key, value)| {
-                    (
-                        key,
-                        SubscribeRequestFilterSlots {
-                            filter_by_commitment: value.filter_by_commitment,
-                            interslot_updates: value.interslot_updates,
-                        },
-                    )
-                })
-                .collect(),
-
-            commitment: request
-                .commitment
-                .map(|c| SDKCommitmentLevel::from(c) as i32),
-        };
+        let request = request::parse(&request_json)?;
 
         // Without the new arguments, nothing ends a stream but the server.
         let watched = options.is_some() || on_status_callback.is_some();
@@ -264,7 +192,7 @@ impl ShredsClient {
         };
         let stream = Stream {
             endpoint,
-            request: sdk_request,
+            request,
             on_receive_callback,
             on_status_callback,
             reconnect: options.and_then(|o| o.reconnect).unwrap_or(false),
@@ -373,14 +301,24 @@ impl Stream {
             .map_err(|_| format!("nothing received for {:?}", self.idle_timeout))?
         {
             let data = slot_entry.map_err(|e| describe(&e))?;
-            let json_data = serde_json::to_string(&EntriesUpdate {
-                entries: &data.entries,
-                slot: data.slot,
-            })
-            .map_err(|e| format!("Entry serialization failed: {e}"))?;
-
-            self.on_receive_callback
-                .call(Ok(json_data), ThreadsafeFunctionCallMode::NonBlocking);
+            let mode = ThreadsafeFunctionCallMode::NonBlocking;
+            match &self.on_receive_callback {
+                EntriesCallback::Binary(callback) => {
+                    let update = ShredsUpdate {
+                        slot: data.slot as i64,
+                        entries: data.entries.into(),
+                    };
+                    callback.call(Ok(update), mode);
+                }
+                EntriesCallback::Json(callback) => {
+                    let json = serde_json::to_string(&EntriesUpdate {
+                        entries: &data.entries,
+                        slot: data.slot,
+                    })
+                    .map_err(|e| format!("Entry serialization failed: {e}"))?;
+                    callback.call(Ok(json), mode);
+                }
+            }
         }
         Ok(())
     }

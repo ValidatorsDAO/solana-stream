@@ -112,6 +112,21 @@ stream.close()
 
 Without the last two arguments, a stream that ends only writes a line to stderr, and nothing subscribes again.
 
+### The bytes instead of JSON
+
+From 2.2.0. `subscribeEntriesBinary` takes the same arguments as `subscribeEntries`. Its callback gets `{ slot, entries }`, where `entries` is a `Uint8Array` with the bytes that arrived, ready for `decodeEntries`:
+
+```typescript
+const stream = new ShredsClient(endpoint).subscribeEntriesBinary(
+  JSON.stringify(request),
+  (error, update) => {
+    if (update) console.log(update.slot, decodeEntries(update.entries))
+  },
+)
+```
+
+`subscribeEntries` writes every byte as a number into a text, which your application then parses. For a message of 30 KB that is most of the work ([numbers](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/performance.md#shreds-native-callback)).
+
 You can find comprehensive usage examples [here](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-ts).
 
 ## Building for local development

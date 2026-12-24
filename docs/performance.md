@@ -66,6 +66,16 @@ On a single Linux x64 Actions runner, each binary delivered all 8,192 messages i
 
 A candidate ARM64 addon built on macOS 26 also loaded on macOS 27.2 with Node 24.22.3. On the public Shreds example endpoint it delivered 64 messages in 2.388 seconds. The published entry decoder read 1,816 transactions with zero decode errors. The service did not expose a validator version in this subscription.
 
+`subscribeEntriesBinary` (2.2.0) hands over the bytes and skips the JSON on both sides. The same harness, with 2,048 messages of 30,614 bytes (what 32 mainnet transactions take), 8 outstanding, and an application that ends up with a `Uint8Array` either way:
+
+| Median of three runs, interleaved | `subscribeEntries` and `JSON.parse` | `subscribeEntriesBinary` |
+| --- | ---: | ---: |
+| CPU time of the process, server included | 2,882 ms | 218 ms |
+| From the write of the server to the bytes in the application, p50 | 11.3 ms | 0.58 ms |
+| Peak RSS | 85,260 KiB | 127,748 KiB |
+
+AMD Ryzen 9 5950X, Node.js 24.24.0. The machine did other work at the same time (load about 100 on 32 threads), so read the ratio and not the times. The bytes stay outside the JavaScript heap until it is collected: the peak was 144,848 KiB after 60,000 messages. Reproduce with `node bench/stream.cjs <addon> 30614 2048 8 binary`, and without `binary`.
+
 ### Geyser handler queue
 
 The TypeScript Geyser starter used a bounded waiting queue but started asynchronous handlers without waiting for them. A slow handler could accumulate a promise for every accepted update, and a replay could reach user code while an earlier bank invalidation was pending. The starter now processes returned promises in arrival order, keeps the synchronous drain path, and stops if the control-event reserve is exhausted.
