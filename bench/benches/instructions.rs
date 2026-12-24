@@ -1,5 +1,5 @@
 //! How many instructions the work takes, counted by Valgrind on the sample. Other programs on
-//! the machine do not change the count, so it can compare two versions anywhere.
+//! the machine do not change the count. bench/README.md says where it can mislead.
 
 use std::hint::black_box;
 
