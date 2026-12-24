@@ -28,9 +28,8 @@ banned=(
   # The upstream ledger uses the RS codec's std feature and its unmaintained clock.
   instant
 )
-# Banned below a version: the two vulnerabilities deny.toml ignores by id because they
-# reach only the dev-dependency solana-ledger. An ignore applies to the whole graph, so
-# this is what keeps them out of what users build. Each bound is the first fixed release.
+# Banned below a version: two vulnerabilities that solana-ledger 4.4 brought into the tests.
+# Each bound is the first fixed release.
 banned_below=(
   "ed25519-dalek 2.0.0"    # RUSTSEC-2022-0093, fixed in 2.0.0
   "curve25519-dalek 4.1.3" # RUSTSEC-2024-0344, fixed in 4.1.3
