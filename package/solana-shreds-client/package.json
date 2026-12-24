@@ -1,7 +1,7 @@
 {
   "name": "@validators-dao/solana-shreds-client",
   "description": "Solana Shreds Client for Scale.",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -27,7 +27,8 @@
     "build:mac:arm64": "napi build --release --platform --target aarch64-apple-darwin dist",
     "build:all": "npm-run-all --parallel build:linux:x64 build:linux:arm64 build:mac:arm64 build:mac:x64",
     "build": "pnpm run build:all",
-    "build:debug": "napi build"
+    "build:debug": "napi build",
+    "test": "node --test --test-timeout=10000 test/stream.test.cjs"
   },
   "devDependencies": {
     "@napi-rs/cli": "2.18.4",

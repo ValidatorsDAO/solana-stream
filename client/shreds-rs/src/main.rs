@@ -1,13 +1,14 @@
 use blocktime::prepare_log_message;
 use chrono::{DateTime, Utc};
-use futures::StreamExt;
 use solana_stream_sdk::{CommitmentLevel, ShredstreamClient};
 use std::collections::HashMap;
 use std::env;
 use std::sync::Arc;
+use stream::{run_shreds_stream, IDLE_TIMEOUT};
 use tokio::sync::Mutex;
 
 mod blocktime;
+mod stream;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -16,8 +17,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = env::var("SHREDS_ENDPOINT")
         .unwrap_or_else(|_| "http://shreds-ams6-1.erpc.global".to_string());
 
-    let mut client = ShredstreamClient::connect(&endpoint).await?;
-
     // The filter is experimental
     let request = ShredstreamClient::create_entries_request_for_accounts(
         vec![],
@@ -25,8 +24,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![],
         Some(CommitmentLevel::Processed),
     );
-
-    let mut stream = client.subscribe_entries(request).await?;
 
     let transactions_by_slot = Arc::new(Mutex::new(
         HashMap::<u64, Vec<(String, DateTime<Utc>)>>::new(),
@@ -45,38 +42,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let stream_handle = tokio::spawn(async move {
-        while let Some(slot_entry) = stream.next().await {
-            match slot_entry {
-                Ok(data) => {
-                    let slot = data.slot;
-                    prepare_log_message(slot, &transactions_by_slot).await;
+        run_shreds_stream(&endpoint, request, IDLE_TIMEOUT, |data| {
+            let transactions_by_slot = transactions_by_slot.clone();
+            async move {
+                prepare_log_message(data.slot, &transactions_by_slot).await;
 
-                    // You can see data with deserializing like below
-                    // let entries =
-                    //     match solana_stream_sdk::decode_entries(&data.entries) {
-                    //         Ok(e) => e,
-                    //         Err(e) => {
-                    //             println!("Deserialization failed with err: {e}");
-                    //             continue;
-                    //         }
-                    //     };
-                    // let transactions = entries
-                    //     .iter()
-                    //     .flat_map(|e| e.transactions.iter())
-                    //     .collect::<Vec<_>>();
-                    // println!("transactions: {:?}", transactions[0]);
-                    // println!(
-                    //     "slot {}, entries: {}, transactions: {}",
-                    //     slot_entry.slot,
-                    //     entries.len(),
-                    //     entries.iter().map(|e| e.transactions.len()).sum::<usize>()
-                    // );
-                }
-                Err(_) => {
-                    break;
-                }
+                // You can see data with deserializing like below
+                // let entries = match solana_stream_sdk::decode_entries(&data.entries) {
+                //     Ok(e) => e,
+                //     Err(e) => {
+                //         println!("Deserialization failed with err: {e}");
+                //         return;
+                //     }
+                // };
+                // println!(
+                //     "slot {}, entries: {}, transactions: {}",
+                //     data.slot,
+                //     entries.len(),
+                //     entries.iter().map(|e| e.transactions.len()).sum::<usize>()
+                // );
             }
-        }
+        })
+        .await;
     });
 
     tokio::try_join!(latency_handle, stream_handle)?;

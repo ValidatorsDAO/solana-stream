@@ -21,3 +21,6 @@ solana-stream-sdk = { workspace = true }
 solana-entry = { workspace = true }
 solana-rpc-client = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"]  }
+
+[dev-dependencies]
+tonic = { workspace = true }

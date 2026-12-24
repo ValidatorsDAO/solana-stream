@@ -85,6 +85,31 @@ pnpm add @validators-dao/solana-stream-sdk
 import { ShredsClient } from '@validators-dao/solana-stream-sdk'
 ```
 
+### Knowing when the stream stops
+
+Pass a status callback, and options if you want it to subscribe again:
+
+```typescript
+const stream = new ShredsClient(endpoint).subscribeEntries(
+  JSON.stringify(request),
+  (error, json) => {
+    if (json) console.log('slot:', JSON.parse(json).slot)
+  },
+  ({ state, reason, retryInMs }) => console.log(state, reason, retryInMs),
+  { reconnect: true },
+)
+
+// Later: end the subscription.
+stream.close()
+```
+
+- `state` is `connected` or `disconnected`. With `disconnected`, `reason` says why, and `retryInMs` when the next subscription starts; without `retryInMs` the stream is over.
+- `reconnect` (default `false`) subscribes again after 200 ms, doubling up to 10 s. Shreds are not replayed: what was sent in between is lost.
+- `idleTimeoutMs` (default 30000) ends a stream that delivers nothing for this long. Use `0`, which turns it off, or a higher value with filters that match rarely.
+- The two callbacks have a queue each: a status can arrive before or after the entries around it.
+
+Without the last two arguments, a stream that ends only writes a line to stderr, and nothing subscribes again.
+
 You can find comprehensive usage examples [here](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-ts).
 
 ## Building for local development
@@ -134,5 +159,7 @@ tree with active features, Rust compiler information, and the SHA-256 of the
 tested binary. The assembly job compares each digest with the file extracted
 from the final tarball. These records describe the Cargo build inputs. Native
 system libraries and symbol-level link analysis are outside their scope.
-Publish the native package before publishing a TypeScript SDK that depends on
-its new version. [Native package workflow](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/native-shreds.yml)
+Then run the **Release** workflow for `@validators-dao/solana-shreds-client` on
+the same commit, with the number of that run. It publishes that exact tarball.
+Publish the native package before raising the version that the TypeScript SDK
+depends on. [Native package workflow](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/native-shreds.yml)

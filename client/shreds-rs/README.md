@@ -69,8 +69,6 @@ SOLANA_RPC_ENDPOINT="https://edge.erpc.global?api-key=YOUR_API_KEY"
 ## Usage
 
 ```rust
-    let mut client = ShredstreamClient::connect(&endpoint).await?;
-
     // The filter is experimental
     let request = ShredstreamClient::create_entries_request_for_accounts(
         vec![],
@@ -79,8 +77,15 @@ SOLANA_RPC_ENDPOINT="https://edge.erpc.global?api-key=YOUR_API_KEY"
         Some(CommitmentLevel::Processed),
     );
 
-    let mut stream = client.subscribe_entries(request).await?;
+    run_shreds_stream(&endpoint, request, IDLE_TIMEOUT, |data| async move {
+        println!("slot {}", data.slot);
+    })
+    .await;
 ```
+
+`run_shreds_stream` (`src/stream.rs`) subscribes again when the stream ends, fails, cannot be
+opened, or delivers nothing for 30 s, and logs why. Shreds are not replayed: what was sent in
+between is lost.
 
 ## Dependencies
 
