@@ -1,8 +1,8 @@
 //! The arithmetic of the erasure codec, with the SIMD instructions of the processor.
 //!
-//! `reed-solomon-erasure` looks up one byte at a time, and so does this where there is no SIMD. Its own SIMD code is C that is built
-//! for Haswell, and a binary with it stops on an x86-64 processor without AVX2. Here the
-//! processor is asked when the program runs.
+//! `reed-solomon-erasure` looks up one byte at a time, and so does this where there is no SIMD.
+//! Its own SIMD code is C that is built for Haswell, and a binary with it stops on an x86-64
+//! processor without AVX2. Here the processor is asked when the program runs.
 
 use std::sync::LazyLock;
 
