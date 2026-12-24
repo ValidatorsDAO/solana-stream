@@ -30,6 +30,10 @@ The benchmarks deliver them in three ways: ordered; reordered, where a shred arr
 
 Reordered shreds are repaired too: when the last data shred of a set arrives, enough others are there to have made it already.
 
+## Stream cases
+
+[`cases/`](cases/README.md) has streams that end, fall silent, refuse a position, repeat or reorder updates, and `server/` plays them to a client in any language.
+
 ## Run
 
 | Command                                                   | What it reports                                                                                                                                                                                                |

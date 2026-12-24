@@ -1,0 +1,6 @@
+{
+  "about": "Slots arrive out of order.",
+  "service": "geyser",
+  "streams": [{ "live": 100, "until": 139, "shuffled": true }],
+  "result": { "slots": [[100, 139]], "missed": false }
+}
