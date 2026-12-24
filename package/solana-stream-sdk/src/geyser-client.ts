@@ -1,5 +1,17 @@
 import Client from '@triton-one/yellowstone-grpc'
-import type { ChannelOptions, ReconnectOptions } from '@triton-one/yellowstone-grpc'
+import type {
+  ChannelOptions,
+  ReconnectOptions,
+} from '@triton-one/yellowstone-grpc'
+
+/**
+ * The class the upstream package exports by default. With `module: nodenext`, TypeScript takes
+ * that package for CommonJS and finds the class one level deeper than Node.js does.
+ */
+type UpstreamClient = typeof Client extends { default: infer Class }
+  ? Class
+  : typeof Client
+const UpstreamClient = Client as unknown as UpstreamClient
 
 // A fixed 16 MiB window on BOTH levels avoids a client-side HTTP/2
 // throughput ceiling on high-volume streams. Adaptive mode ignores the fixed
@@ -22,7 +34,7 @@ export function geyserChannelOptions(overrides?: ChannelOptions): ChannelOptions
  * The constructor is compatible with the upstream Client, including the
  * optional fourth argument for reconnect configuration.
  */
-export class GeyserClient extends Client {
+export class GeyserClient extends UpstreamClient {
   constructor(
     endpoint: string,
     xToken?: string,

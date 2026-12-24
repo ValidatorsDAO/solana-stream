@@ -30,9 +30,9 @@ fn benches(c: &mut Criterion) {
             // A new order for each round. The codec remembers how it repaired the losses it
             // has seen, and a receiver does not see the same ones twice.
             group.bench_function(format!("shreds_to_transactions/{delivery:?}"), |b| {
-                b.iter_batched(
+                b.iter_batched_ref(
                     &mut arrive,
-                    |datagrams| runtime.block_on(receive(black_box(&datagrams))),
+                    |datagrams| runtime.block_on(receive(black_box(datagrams))),
                     BatchSize::PerIteration,
                 )
             });
