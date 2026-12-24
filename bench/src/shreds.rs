@@ -1,0 +1,97 @@
+//! The shreds of an input, in the order a receiver may see them, and what it does with them.
+
+use std::{net::Ipv4Addr, time::Instant};
+
+use solana_stream_sdk::{
+    deshred_shreds_to_entries,
+    shreds_udp::{
+        decode_udp_datagram, insert_shred, DeshredPolicy, ShredInsertOutcome, ShredsUdpConfig,
+        ShredsUdpState,
+    },
+    UdpDatagram,
+};
+
+use crate::messages;
+
+#[derive(Clone, Copy, Debug)]
+pub enum Delivery {
+    /// As the leader made them: 32 data shreds, then the 32 coding shreds of the same set.
+    Ordered,
+    /// Each shred is up to 63 places away from its turn, so neighbouring sets mix.
+    Reordered,
+    /// Reordered, and one shred in five never arrives.
+    Lossy,
+}
+
+impl Delivery {
+    pub const ALL: [Self; 3] = [Self::Ordered, Self::Reordered, Self::Lossy];
+}
+
+/// SplitMix64: the same sequence on every machine, for a fixed seed.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % limit
+    }
+}
+
+/// The datagrams of the shreds of an input, in the order of `delivery`. Another seed gives
+/// another order and other losses.
+pub fn datagrams(shreds: &[u8], delivery: Delivery, seed: u64) -> Vec<UdpDatagram> {
+    let shreds: Vec<_> = messages(shreds).collect();
+    let mut random = Random(seed);
+    let mut order: Vec<_> = (0..shreds.len() as u64).collect();
+    if !matches!(delivery, Delivery::Ordered) {
+        order.sort_by_cached_key(|turn| turn + random.below(64));
+    }
+    if matches!(delivery, Delivery::Lossy) {
+        order.retain(|_| random.below(5) > 0);
+    }
+    order
+        .into_iter()
+        .map(|turn| UdpDatagram {
+            payload: shreds[turn as usize].to_vec(),
+            received_at: Instant::now(),
+            from: (Ipv4Addr::LOCALHOST, 8001).into(),
+        })
+        .collect()
+}
+
+/// What a receiver of the SDK does with the datagrams after the socket: check and keep each
+/// shred, repair what is missing, and decode the entries. Returns the number of transactions.
+pub async fn receive(datagrams: &[UdpDatagram]) -> usize {
+    let cfg = ShredsUdpConfig::default();
+    let state = ShredsUdpState::new(&cfg);
+    let policy = DeshredPolicy {
+        require_code_match: false,
+    };
+    let mut transactions = 0;
+    for datagram in datagrams {
+        let Some(decoded) = decode_udp_datagram(datagram, &state, &cfg).await else {
+            continue;
+        };
+        let ShredInsertOutcome::Ready(mut ready) =
+            insert_shred(decoded, datagram, &state, &cfg, &policy).await
+        else {
+            continue;
+        };
+        loop {
+            let entries = deshred_shreds_to_entries(&ready.shreds).unwrap();
+            transactions += entries.iter().map(|e| e.transactions.len()).sum::<usize>();
+            state.complete_segment(&ready).await;
+            let Some(next) = state
+                .next_ready_segment(ready.key.slot, ready.key.version)
+                .await
+            else {
+                break;
+            };
+            ready = next;
+        }
+    }
+    transactions
+}

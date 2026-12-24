@@ -6,6 +6,8 @@ members = [
     "client/shreds-rs",
     "client/geyser-rs",
     "client/shreds-udp-rs",
+    "bench",
+    "bench/shreds",
 ]
 exclude = [
     "package/solana-shreds-client",
@@ -84,7 +86,7 @@ yellowstone-grpc-client = "17.0.0"
 yellowstone-grpc-proto = "14.0.1"
 
 # solana-ledger 4.5.2 builds only against Agave's rust-rocksdb fork, which Agave applies
-# with this same patch. Here solana-ledger is only a dev-dependency of the SDK (its tests
+# with this same patch. Here solana-ledger is only a dev-dependency, of the SDK and of `bench/shreds` (its tests
 # make shreds with its Shredder and compare the decoder with it); the `udp` feature does
 # not use it, so a crate that enables `solana-stream-sdk/udp` needs no patch.
 [patch.crates-io]
