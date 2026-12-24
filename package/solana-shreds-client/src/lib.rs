@@ -1,7 +1,8 @@
 use futures::StreamExt;
 use napi::{
-    threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
-    Error, Result,
+    threadsafe_function::{ErrorStrategy, ThreadsafeFunction, ThreadsafeFunctionCallMode},
+    tokio::{task::AbortHandle, time},
+    Error, JsFunction, JsUnknown, Result, Status, ValueType,
 };
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,19 @@ use solana_stream_sdk::{
     SubscribeRequestFilterAccounts, SubscribeRequestFilterSlots,
     SubscribeRequestFilterTransactions,
 };
-use std::{collections::HashMap, sync::Once};
+use std::{
+    collections::HashMap,
+    sync::Once,
+    time::{Duration, Instant},
+};
+
+/// Shreds never pause for long, so a longer silence means that the connection is gone.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Delay before a new subscription. It doubles up to the maximum, and starts over once a
+/// stream stayed open for longer than that.
+const RETRY_MIN: Duration = Duration::from_millis(200);
+const RETRY_MAX: Duration = Duration::from_secs(10);
 
 fn install_rustls_provider() {
     static INIT: Once = Once::new();
@@ -85,6 +98,58 @@ pub struct SimpleEntriesRequest {
     pub commitment: Option<CommitmentLevel>,
 }
 
+#[napi(object)]
+pub struct ShredsStreamOptions {
+    /// Subscribe again when the stream ends or cannot be opened. Shreds are not replayed:
+    /// what was sent in between is lost. Default: false.
+    pub reconnect: Option<bool>,
+    /// End a stream that delivers nothing for this long. 0 turns this off, for filters that
+    /// match rarely; opening a stream then still ends after 30 s. Default: 30000.
+    pub idle_timeout_ms: Option<u32>,
+}
+
+#[napi(object)]
+pub struct ShredsStreamStatus {
+    #[napi(ts_type = "'connected' | 'disconnected'")]
+    pub state: String,
+    /// Why the stream ended or could not be opened. Set when `state` is `disconnected`.
+    pub reason: Option<String>,
+    /// When the next subscription starts. Unset when `state` is `connected`, and when there
+    /// is no next one: the stream is over.
+    pub retry_in_ms: Option<u32>,
+}
+
+/// An open subscription.
+#[napi]
+pub struct ShredsStream {
+    task: AbortHandle,
+}
+
+#[napi]
+impl ShredsStream {
+    /// Closes the connection and stops reconnecting. Entries and statuses already on their
+    /// way to the callbacks can still arrive.
+    #[napi]
+    pub fn close(&self) {
+        self.task.abort();
+    }
+}
+
+type StatusCallback = ThreadsafeFunction<ShredsStreamStatus, ErrorStrategy::Fatal>;
+
+/// Node.js aborts the process when a thread-safe function is made of anything but a function,
+/// for example of the options in the wrong place.
+fn function(value: JsUnknown, name: &str) -> Result<JsFunction> {
+    match value.get_type()? {
+        // SAFETY: the value is a function.
+        ValueType::Function => Ok(unsafe { value.cast() }),
+        _ => Err(Error::new(
+            Status::FunctionExpected,
+            format!("{name} must be a function"),
+        )),
+    }
+}
+
 #[napi]
 pub struct ShredsClient {
     endpoint: String,
@@ -97,12 +162,28 @@ impl ShredsClient {
         Self { endpoint }
     }
 
+    /// Without `onStatusCallback` and `options`, a stream that ends or cannot be opened only
+    /// writes a line to stderr, and nothing subscribes again. The two callbacks have a queue
+    /// each: a status can arrive before or after the entries around it.
     #[napi]
     pub fn subscribe_entries(
         &self,
         request_json: String,
-        on_receive_callback: ThreadsafeFunction<String>,
-    ) -> Result<()> {
+        #[napi(ts_arg_type = "(err: Error | null, arg: string) => any")]
+        on_receive_callback: JsUnknown,
+        #[napi(ts_arg_type = "((status: ShredsStreamStatus) => void) | undefined | null")]
+        on_status_callback: Option<JsUnknown>,
+        options: Option<ShredsStreamOptions>,
+    ) -> Result<ShredsStream> {
+        let on_receive_callback: ThreadsafeFunction<String> =
+            function(on_receive_callback, "onReceiveCallback")?
+                .create_threadsafe_function(0, |context| Ok(vec![context.value]))?;
+        let on_status_callback: Option<StatusCallback> = on_status_callback
+            .map(|callback| {
+                function(callback, "onStatusCallback")?
+                    .create_threadsafe_function(0, |context| Ok(vec![context.value]))
+            })
+            .transpose()?;
         install_rustls_provider();
         let endpoint = self.endpoint.clone();
 
@@ -165,13 +246,30 @@ impl ShredsClient {
                 .map(|c| SDKCommitmentLevel::from(c) as i32),
         };
 
-        napi::tokio::spawn(async move {
-            if let Err(e) = run_stream(endpoint, sdk_request, on_receive_callback).await {
-                eprintln!("Stream error: {}", e);
-            }
-        });
+        // Without the new arguments, nothing ends a stream but the server.
+        let watched = options.is_some() || on_status_callback.is_some();
+        let idle_timeout = match options.as_ref().and_then(|o| o.idle_timeout_ms) {
+            Some(0) => None,
+            Some(ms) => Some(Duration::from_millis(ms.into())),
+            None => watched.then_some(IDLE_TIMEOUT),
+        };
+        let stream = Stream {
+            endpoint,
+            request: sdk_request,
+            on_receive_callback,
+            on_status_callback,
+            reconnect: options.and_then(|o| o.reconnect).unwrap_or(false),
+            // Filters that match rarely say nothing about how long a server takes to answer.
+            open_timeout: if watched {
+                idle_timeout.unwrap_or(IDLE_TIMEOUT)
+            } else {
+                Duration::MAX
+            },
+            idle_timeout: idle_timeout.unwrap_or(Duration::MAX),
+        };
+        let task = napi::tokio::spawn(stream.run()).abort_handle();
 
-        Ok(())
+        Ok(ShredsStream { task })
     }
 }
 
@@ -183,39 +281,98 @@ struct EntriesUpdate<'a> {
     slot: u64,
 }
 
-async fn run_stream(
+struct Stream {
     endpoint: String,
     request: SubscribeEntriesRequest,
     on_receive_callback: ThreadsafeFunction<String>,
-) -> Result<()> {
-    let mut client = ShredstreamClient::connect(&endpoint)
-        .await
-        .map_err(|e| Error::from_reason(format!("Connection error: {}", e)))?;
+    on_status_callback: Option<StatusCallback>,
+    reconnect: bool,
+    open_timeout: Duration,
+    idle_timeout: Duration,
+}
 
-    let mut stream = client
-        .subscribe_entries(request)
-        .await
-        .map_err(|e| Error::from_reason(format!("Subscription error: {}", e)))?;
+/// The error with its causes: "transport error" alone does not say what went wrong.
+fn describe(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let cause_text = cause.to_string();
+        if !text.ends_with(&cause_text) {
+            text = format!("{text}: {cause_text}");
+        }
+        source = cause.source();
+    }
+    text
+}
 
-    while let Some(slot_entry) = stream.next().await {
-        match slot_entry {
-            Ok(data) => {
-                let json_data = serde_json::to_string(&EntriesUpdate {
-                    entries: &data.entries,
-                    slot: data.slot,
-                })
-                .map_err(|error| {
-                    Error::from_reason(format!("Entry serialization failed: {error}"))
-                })?;
-
-                on_receive_callback.call(Ok(json_data), ThreadsafeFunctionCallMode::NonBlocking);
+impl Stream {
+    async fn run(self) {
+        let mut delay = RETRY_MIN;
+        loop {
+            let started = Instant::now();
+            let reason = match self.stream_once().await {
+                Ok(()) => "the server ended the stream".to_string(),
+                Err(reason) => reason,
+            };
+            if started.elapsed() > RETRY_MAX {
+                delay = RETRY_MIN;
             }
-            Err(e) => {
-                eprintln!("Stream error: {}", e);
-                break;
+            if self.on_status_callback.is_none() {
+                eprintln!("Stream error: {reason}");
             }
+            self.notify(ShredsStreamStatus {
+                state: "disconnected".to_string(),
+                reason: Some(reason),
+                retry_in_ms: self.reconnect.then_some(delay.as_millis() as u32),
+            });
+            if !self.reconnect {
+                return;
+            }
+            time::sleep(delay).await;
+            delay = (delay * 2).min(RETRY_MAX);
         }
     }
 
-    Ok(())
+    fn notify(&self, status: ShredsStreamStatus) {
+        if let Some(callback) = &self.on_status_callback {
+            callback.call(status, ThreadsafeFunctionCallMode::NonBlocking);
+        }
+    }
+
+    /// Streams until the server ends the stream, or returns why it failed.
+    async fn stream_once(&self) -> std::result::Result<(), String> {
+        let open = async {
+            let mut client = ShredstreamClient::connect(&self.endpoint)
+                .await
+                .map_err(|e| format!("Connection error: {}", describe(&e)))?;
+            client
+                .subscribe_entries(self.request.clone())
+                .await
+                .map_err(|e| format!("Subscription error: {}", describe(&e)))
+        };
+        let mut stream = time::timeout(self.open_timeout, open)
+            .await
+            .map_err(|_| format!("no answer for {:?}", self.open_timeout))??;
+        self.notify(ShredsStreamStatus {
+            state: "connected".to_string(),
+            reason: None,
+            retry_in_ms: None,
+        });
+
+        while let Some(slot_entry) = time::timeout(self.idle_timeout, stream.next())
+            .await
+            .map_err(|_| format!("nothing received for {:?}", self.idle_timeout))?
+        {
+            let data = slot_entry.map_err(|e| describe(&e))?;
+            let json_data = serde_json::to_string(&EntriesUpdate {
+                entries: &data.entries,
+                slot: data.slot,
+            })
+            .map_err(|e| format!("Entry serialization failed: {e}"))?;
+
+            self.on_receive_callback
+                .call(Ok(json_data), ThreadsafeFunctionCallMode::NonBlocking);
+        }
+        Ok(())
+    }
 }

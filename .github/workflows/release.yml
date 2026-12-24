@@ -8,7 +8,8 @@ name: Release
 # for a reviewer of the `release` environment. The npm dry run does not: it holds no
 # publishing identity. Nothing can be published until a maintainer registers this workflow
 # as a trusted publisher:
-#   npm:       npmjs.com → @validators-dao/solana-stream-sdk → Settings → Trusted publisher
+#   npm:       npmjs.com → @validators-dao/solana-stream-sdk (and, on its own,
+#              @validators-dao/solana-shreds-client) → Settings → Trusted publisher
 #              (GitHub Actions, ValidatorsDAO/solana-stream, workflow release.yml,
 #              environment release)
 #   crates.io: crates.io → solana-stream-sdk → Settings → Trusted Publishing
@@ -23,11 +24,16 @@ on:
         type: choice
         options:
           - npm @validators-dao/solana-stream-sdk
+          - npm @validators-dao/solana-shreds-client
           - crates.io solana-stream-sdk
       dry-run:
         description: Build and pack only; publish nothing
         type: boolean
         default: true
+      native-run-id:
+        description: solana-shreds-client only. The "Native Shreds package" run, on this commit, whose tarball to publish
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -69,9 +75,48 @@ jobs:
           path: ${{ runner.temp }}/tarball/*.tgz
           if-no-files-found: error
 
+  # The binaries for four platforms were built and tested on each of them, in another run.
+  native-shreds-pack:
+    if: inputs.package == 'npm @validators-dao/solana-shreds-client'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.native-run-id }}
+    steps:
+      - name: Check that the run built this commit
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo '::error::native-run-id must be a run number'; exit 1; }
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '[.path, .event, .conclusion, .head_sha] | join(" ")')"
+          echo "$run"
+          test "$run" = ".github/workflows/native-shreds.yml workflow_dispatch success $GITHUB_SHA"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Take the tarball of that run
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name shreds-npm-tarball --dir "$RUNNER_TEMP/tarball"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name shreds-build-dependencies --dir "$RUNNER_TEMP/receipts"
+          cd "$RUNNER_TEMP/tarball"
+          sha256sum --check "$RUNNER_TEMP/receipts/npm-tarball.sha256"
+          npm publish ./*.tgz --access public --dry-run
+          sha256sum ./*.tgz | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/tarball/*.tgz
+          if-no-files-found: error
+
+  # Publishes the tarball of whichever pack job ran.
   npm:
-    if: ${{ !inputs.dry-run }}
-    needs: npm-pack
+    if: >-
+      ${{ !cancelled() && !inputs.dry-run
+      && (needs.npm-pack.result == 'success' || needs.native-shreds-pack.result == 'success') }}
+    needs: [npm-pack, native-shreds-pack]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release

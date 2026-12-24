@@ -24,3 +24,5 @@ solana-stream-sdk = "5.2.1"
 solana-rpc-client = { version = "=4.4.2", features = ["agave-unstable-api"] }
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros"] }
 
+[dev-dependencies]
+tonic = "0.14.9"

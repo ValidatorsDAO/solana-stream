@@ -5040,6 +5040,7 @@ dependencies = [
  "solana-rpc-client",
  "solana-stream-sdk",
  "tokio",
+ "tonic",
 ]
 
 [[package]]

@@ -36,7 +36,7 @@
   "dependencies": {
     "@triton-one/yellowstone-grpc": "10.0.0",
     "@validators-dao/solana-entry-decoder": "workspace:*",
-    "@validators-dao/solana-shreds-client": "workspace:*",
+    "@validators-dao/solana-shreds-client": "2.0.1",
     "bs58": "6.0.0"
   },
   "devDependencies": {

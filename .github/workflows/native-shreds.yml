@@ -89,6 +89,7 @@ jobs:
           pnpm pack --pack-destination "$RUNNER_TEMP"
           tar -xf "$RUNNER_TEMP"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
           node bench/stream.cjs "$RUNNER_TEMP/package" 256 64 8
+          SHREDS_CLIENT_BINDING="$RUNNER_TEMP/package" pnpm test
           binaries=("$RUNNER_TEMP"/package/dist/*.node)
           test "${#binaries[@]}" -eq 1
           bash ../../scripts/native-build-receipt.sh bind "$receipt" "${binaries[0]}"
@@ -157,6 +158,7 @@ jobs:
           pnpm pack --pack-destination "$RUNNER_TEMP/tarball"
           tar -xf "$RUNNER_TEMP/tarball"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
           node bench/stream.cjs "$RUNNER_TEMP/package" 1024 256 16
+          SHREDS_CLIENT_BINDING="$RUNNER_TEMP/package" pnpm test
           # Each digest must describe the corresponding binary in the final npm tarball.
           cd "$RUNNER_TEMP/package/dist"
           for receipt in "$RUNNER_TEMP"/receipts/*; do
