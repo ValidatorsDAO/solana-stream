@@ -3,10 +3,10 @@
 use std::{hint::black_box, time::Duration};
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
-use solana_stream_bench::{
-    decode, inputs,
-    shreds::{datagrams, receive, Delivery},
-};
+use solana_stream_bench::{decode, inputs};
+
+mod shreds;
+use shreds::{datagrams, receive, Delivery};
 
 fn benches(c: &mut Criterion) {
     let runtime = tokio::runtime::Builder::new_current_thread()

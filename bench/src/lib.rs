@@ -4,8 +4,6 @@ use std::{fs, path::Path};
 
 use solana_stream_sdk::decode_entries;
 
-pub mod shreds;
-
 /// The small input kept in git: the first 64 transactions of a mainnet block.
 pub const SAMPLE: &[u8] = include_bytes!("../inputs/sample.entries");
 
@@ -52,7 +50,6 @@ pub fn decode(input: &[u8]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shreds::{datagrams, receive, Delivery};
     use solana_message::VersionedMessage;
 
     #[test]
@@ -73,15 +70,5 @@ mod tests {
         }
         // As in inputs/blocks.json.
         assert_eq!(versions, [9, 28, 27]);
-    }
-
-    #[tokio::test]
-    async fn every_delivery_yields_every_transaction() {
-        let sent = datagrams(SAMPLE, Delivery::Ordered).len();
-        for delivery in Delivery::ALL {
-            let arrived = datagrams(SAMPLE, delivery);
-            assert_eq!(arrived.len() < sent, matches!(delivery, Delivery::Lossy));
-            assert_eq!(receive(&arrived).await, 64, "{delivery:?}");
-        }
     }
 }

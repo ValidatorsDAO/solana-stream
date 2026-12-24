@@ -7,14 +7,15 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
-solana-hash = { workspace = true }
-solana-keypair = { workspace = true }
-solana-ledger = { workspace = true }
 solana-stream-sdk = { workspace = true, features = ["udp"] }
 
 [dev-dependencies]
 criterion = "0.8.2"
 gungraun = "0.20.2"
+solana-hash = { workspace = true }
+solana-keypair = { workspace = true }
+# Makes the shreds. A dev-dependency, as in the SDK: see the licences in deny.toml.
+solana-ledger = { workspace = true }
 solana-message = { workspace = true }
 # The `verify` feature, to check the signatures of the sample.
 solana-transaction = { workspace = true }

@@ -4,13 +4,12 @@
 use std::hint::black_box;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
-use solana_stream_bench::{
-    decode,
-    shreds::{datagrams, receive, Delivery},
-    SAMPLE,
-};
+use solana_stream_bench::{decode, SAMPLE};
 use solana_stream_sdk::UdpDatagram;
 use tokio::runtime::{Builder, Runtime};
+
+mod shreds;
+use shreds::{datagrams, receive, Delivery};
 
 fn setup(delivery: Delivery) -> (Runtime, Vec<UdpDatagram>) {
     let runtime = Builder::new_current_thread().build().unwrap();
