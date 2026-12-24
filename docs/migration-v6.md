@@ -24,8 +24,9 @@ If you do not name Solana types yourself, install Rust 1.99.1 (`rustup update st
 
 `Entry`, `VersionedTransaction` and `solana_entry` come from the crates above. Move your own
 `solana-transaction` and `solana-message` to 6, and `solana-entry` or another crate you pin
-to an exact Agave version to 4.5.2. With two majors in one build, the compiler reports two
-different types with the same name.
+to an exact Agave version to 4.5.2. The `geyser-rs` and `shreds-rs` starters pin
+`solana-rpc-client`: with `=4.4.2` left in place, Cargo finds no version that fits. With two
+majors in one build, the compiler reports two different types with the same name.
 
 - **Block markers.** The parent and block ids inside a marker
   (`BlockComponentPayload::BlockMarker`) are `BlockId` instead of `Hash`. Call `.to_hash()`

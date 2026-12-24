@@ -79,7 +79,7 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 
 - **Resilient Geyser subscriptions:** Rust `subscribe_with_reconnect` and TypeScript `subscribeWithReconnect` expose disconnections and partial banks, with replay support. Consumers must handle replayed updates idempotently.
 - **Modern Solana data formats:** Supports Transaction v1 and Alpenglow block markers; see the [compatibility notes](#versions-and-compatibility).
-- **High-throughput Rust gRPC configuration:** Rust SDK 5.x uses 16 MiB HTTP/2 receive windows for `ShredstreamClient::connect`; use `tune_geyser_grpc_builder` for the upstream Geyser builder.
+- **High-throughput Rust gRPC configuration:** Rust SDK 5.0 and later uses 16 MiB HTTP/2 receive windows for `ShredstreamClient::connect`; use `tune_geyser_grpc_builder` for the upstream Geyser builder.
 - **Composable UDP processing:** The Rust `udp` feature offers shred decoding, fixed 32:32 FEC recovery, deshredding, program watchers, and custom sinks without pulling `solana-ledger` into consumer builds.
 
 [Performance measurements and methodology](docs/performance.md) include the scope and limitations of the published local benchmarks.
