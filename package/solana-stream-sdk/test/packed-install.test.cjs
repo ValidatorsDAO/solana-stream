@@ -3,10 +3,17 @@
 // own packages, so the other tests do not see the published versions the SDK depends on.
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
+const { sign } = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { test } = require('node:test')
+const { after, before, test } = require('node:test')
+const {
+  privateKey,
+  key,
+  u64,
+  signedV1Transfer,
+} = require('../../solana-entry-decoder/test/fixtures/wire.cjs')
 
 const MACH_O_64 = 0xfeedfacf
 const LC_SYMTAB = 0x2
@@ -25,44 +32,137 @@ const stringTableOffset = (file) => {
   return null
 }
 
+const project = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-sdk-'))
+const run = (command, args, options) =>
+  execFileSync(command, args, { cwd: project, encoding: 'utf8', ...options })
+/** Runs an ES module in the project and parses what it prints. */
+const runModule = (code, input) =>
+  JSON.parse(run('node', ['--input-type=module', '-e', code], { input }))
+
+before(() => {
+  run('pnpm', ['pack', '--pack-destination', project], {
+    cwd: path.join(__dirname, '..'),
+  })
+  const [tarball] = fs.readdirSync(project)
+  fs.writeFileSync(
+    path.join(project, 'package.json'),
+    JSON.stringify({ private: true, type: 'module' }),
+  )
+  run('npm', ['install', '--no-audit', '--no-fund', `./${tarball}`])
+})
+after(() => fs.rmSync(project, { recursive: true, force: true }))
+
 test('the packed SDK loads in an empty project, and its macOS addons load on macOS 27', () => {
-  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-sdk-'))
-  const run = (command, args, cwd = project) =>
-    execFileSync(command, args, { cwd, encoding: 'utf8' })
-  try {
-    run(
-      'pnpm',
-      ['pack', '--pack-destination', project],
-      path.join(__dirname, '..'),
-    )
-    const [tarball] = fs.readdirSync(project)
-    fs.writeFileSync(
-      path.join(project, 'package.json'),
-      JSON.stringify({ private: true, type: 'module' }),
-    )
-    run('npm', ['install', '--no-audit', '--no-fund', `./${tarball}`])
-
-    // macOS 27 refuses a library whose string table is not 8-byte aligned ("mis-aligned
-    // LINKEDIT string pool"). The packages carry every platform's addon, so any host sees it.
-    const scope = path.join(project, 'node_modules/@validators-dao')
-    const addons = fs
-      .readdirSync(scope, { recursive: true })
-      .filter((file) => /darwin.*\.node$/.test(file))
-    assert.ok(addons.length >= 4, `macOS addons found: ${addons.join(', ')}`)
-    for (const addon of addons) {
-      const offset = stringTableOffset(path.join(scope, addon))
-      assert.equal(offset % 8, 0, `macOS 27 cannot load ${addon}`)
-    }
-
-    const script = `
-      import { GeyserClient, ShredsClient, decodeSolanaEntries } from '@validators-dao/solana-stream-sdk'
-      console.log(typeof GeyserClient, typeof ShredsClient, decodeSolanaEntries(Buffer.alloc(8)).length)
-    `
-    assert.equal(
-      run('node', ['--input-type=module', '-e', script]).trim(),
-      'function function 0',
-    )
-  } finally {
-    fs.rmSync(project, { recursive: true, force: true })
+  // macOS 27 refuses a library whose string table is not 8-byte aligned ("mis-aligned
+  // LINKEDIT string pool"). The packages carry every platform's addon, so any host sees it.
+  const scope = path.join(project, 'node_modules/@validators-dao')
+  const addons = fs
+    .readdirSync(scope, { recursive: true })
+    .filter((file) => /darwin.*\.node$/.test(file))
+  assert.ok(addons.length >= 4, `macOS addons found: ${addons.join(', ')}`)
+  for (const addon of addons) {
+    const offset = stringTableOffset(path.join(scope, addon))
+    assert.equal(offset % 8, 0, `macOS 27 cannot load ${addon}`)
   }
+
+  const loaded = runModule(`
+    import { GeyserClient, ShredsClient, decodeSolanaEntries } from '@validators-dao/solana-stream-sdk'
+    console.log(JSON.stringify([typeof GeyserClient, typeof ShredsClient, decodeSolanaEntries(Buffer.alloc(8)).length]))
+  `)
+  assert.deepEqual(loaded, ['function', 'function', 0])
+})
+
+test('decodeEntries gives every message version the same shape, with indexes that fit accountKeys', () => {
+  const hash = Buffer.alloc(32, 9)
+  const [account, program, table] = [1, 2, 3].map((n) => Buffer.alloc(32, n))
+  // 200 bytes of data: its length takes two bytes on the wire.
+  const data = Buffer.alloc(200, 7)
+  const body = Buffer.concat([
+    Buffer.from([1, 0, 1, 3]),
+    ...[key, account, program, hash],
+    Buffer.from([1, 2, 2, 0, 1, 200, 1]),
+    data,
+  ])
+  // One lookup table: writable index 5, read-only indexes 6 and 7.
+  const lookups = Buffer.concat([
+    Buffer.from([1]),
+    table,
+    Buffer.from([1, 5, 2, 6, 7]),
+  ])
+  const v0 = Buffer.concat([Buffer.from([0x80]), body, lookups])
+  const v1 = signedV1Transfer(3, hash)
+  const signed = (message) => [
+    Buffer.from([1]),
+    sign(null, message, privateKey),
+    message,
+  ]
+  const wire = Buffer.concat([
+    ...[u64(1), u64(4), hash, u64(3)],
+    ...[...signed(body), ...signed(v0), v1.message, v1.signature],
+  ])
+
+  const [entry] = runModule(
+    `
+    import { readFileSync } from 'node:fs'
+    import { decodeEntries } from '@validators-dao/solana-stream-sdk'
+    const entries = decodeEntries(new Uint8Array(readFileSync(0)))
+    console.log(JSON.stringify(entries, (_, value) =>
+      value instanceof Uint8Array ? Buffer.from(value).toString('hex')
+      : typeof value === 'bigint' ? value + 'n' : value))
+    `,
+    wire,
+  )
+  const hex = (bytes) => Buffer.from(bytes).toString('hex')
+  const old = {
+    header: {
+      numRequiredSignatures: 1,
+      numReadonlySignedAccounts: 0,
+      numReadonlyUnsignedAccounts: 1,
+    },
+    accountKeys: [key, account, program].map(hex),
+    recentBlockhash: hex(hash),
+    instructions: [{ programIdIndex: 2, accounts: [0, 1], data: hex(data) }],
+    config: null,
+  }
+  assert.equal(entry.numHashes, 4)
+  assert.equal(entry.hash, hex(hash))
+  assert.deepEqual(entry.transactions, [
+    {
+      signatures: [hex(sign(null, body, privateKey))],
+      message: { version: 'legacy', ...old, addressTableLookups: [] },
+    },
+    {
+      signatures: [hex(sign(null, v0, privateKey))],
+      message: {
+        version: 0,
+        ...old,
+        addressTableLookups: [
+          {
+            accountKey: hex(table),
+            writableIndexes: [5],
+            readonlyIndexes: [6, 7],
+          },
+        ],
+      },
+    },
+    {
+      signatures: [hex(v1.signature)],
+      message: {
+        version: 1,
+        header: old.header,
+        accountKeys: v1.keys.map(hex),
+        recentBlockhash: hex(hash),
+        instructions: [
+          { programIdIndex: 2, accounts: [0, 1], data: hex(v1.transfer) },
+        ],
+        addressTableLookups: [],
+        config: {
+          priorityFee: null,
+          computeUnitLimit: 200000,
+          loadedAccountsDataSizeLimit: 64 * 1024 * 1024,
+          heapSize: null,
+        },
+      },
+    },
+  ])
 })

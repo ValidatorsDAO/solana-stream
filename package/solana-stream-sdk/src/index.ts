@@ -43,6 +43,7 @@ export {
 } from './geyser-client'
 
 import { createRequire } from 'node:module'
+import { toDecodedEntries, type DecodedEntry } from './decode-entries'
 const require = createRequire(import.meta.url)
 const { decodeSolanaEntries } = require('@validators-dao/solana-entry-decoder')
 
@@ -53,6 +54,24 @@ enum ShredsClientCommitmentLevel {
   Finalized = 'Finalized',
   Confirmed = 'Confirmed',
 }
+
+/**
+ * Decodes the `entries` bytes of a Shreds update.
+ *
+ * Every message version comes back in the same shape, and `programIdIndex` and `accounts`
+ * index `accountKeys` directly. Throws when `data` is not an entry batch.
+ */
+export const decodeEntries = (data: Uint8Array): DecodedEntry[] =>
+  toDecodedEntries(decodeSolanaEntries(data))
+
+export type {
+  DecodedAddressTableLookup,
+  DecodedEntry,
+  DecodedInstruction,
+  DecodedMessage,
+  DecodedTransaction,
+  DecodedTransactionConfig,
+} from './decode-entries'
 
 export { decodeSolanaEntries, ShredsClient, ShredsClientCommitmentLevel }
 
