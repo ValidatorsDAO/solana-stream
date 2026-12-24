@@ -7,6 +7,7 @@ on:
       - '.github/workflows/native-shreds.yml'
       - 'package/solana-shreds-client/**'
       - 'scripts/native-build-receipt.sh'
+      - 'scripts/write-native-loader.mjs'
       - 'crate/solana-stream-sdk/**'
       - 'Cargo.toml'
       - 'pnpm-lock.yaml'
@@ -17,6 +18,7 @@ on:
       - '.github/workflows/native-shreds.yml'
       - 'package/solana-shreds-client/**'
       - 'scripts/native-build-receipt.sh'
+      - 'scripts/write-native-loader.mjs'
       - 'crate/solana-stream-sdk/**'
       - 'Cargo.toml'
       - 'pnpm-lock.yaml'
@@ -50,41 +52,29 @@ jobs:
         with:
           workspaces: package/solana-shreds-client
       - run: pnpm install --frozen-lockfile
-      - name: Install Zig 0.15.2 for portable GNU release artifacts
-        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'workflow_dispatch'
-        run: |
-          case "$(uname -m)" in
-            x86_64) sha=02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239 ;;
-            aarch64) sha=958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f ;;
-            *) exit 1 ;;
-          esac
-          archive="zig-$(uname -m)-linux-0.15.2"
-          cd "$RUNNER_TEMP"
-          curl --retry 3 --fail --location --silent --show-error "https://ziglang.org/download/0.15.2/$archive.tar.xz" -o zig.tar.xz
-          echo "$sha  zig.tar.xz" | sha256sum --check
-          tar -xf zig.tar.xz
-          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
       - name: Load the packed release build with Node and consume a loopback stream
         working-directory: package/solana-shreds-client
         run: |
           receipt="$RUNNER_TEMP/shreds-host/dependencies"
           bash ../../scripts/native-build-receipt.sh resolve "$receipt" release
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux && "$(uname -m)" == x86_64 ]]; then
-            pnpm exec node ../../scripts/build-native-linux.mjs "$(rustc -vV | sed -n 's/^host: //p')"
-          else
-            pnpm exec napi build --platform --release dist
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux && "$(uname -m)" == aarch64 ]]; then
+          pnpm build:host
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_OS" == Linux ]]; then
             # Reuse the native build's JS/types and resolved lockfile. Build the binary
-            # against glibc 2.17 with GNU ld, which supports rustc's Cortex-A53 erratum fix.
-            mkdir -p "$RUNNER_TEMP/arm-portable"
+            # against glibc 2.17. On ARM64 this links with GNU ld, which supports rustc's
+            # Cortex-A53 erratum fix.
+            case "$(uname -m)" in
+              x86_64) platform=linux-x64-gnu image=manylinux2014_x86_64@sha256:f3ba30ce0e39cd5ace96fe94e47cb9c4218e99eb1bb51610ae7a13554759d6cd ;;
+              aarch64) platform=linux-arm64-gnu image=manylinux2014_aarch64@sha256:d89ab181c09f5a25372e3c4afa0e2d08e17f0a9feb5d94d94194b5fd9f5dcace ;;
+              *) exit 1 ;;
+            esac
+            mkdir -p "$RUNNER_TEMP/portable"
             docker run --rm --user "$(id -u):$(id -g)" \
               -v "$GITHUB_WORKSPACE:/src:ro" -v "$(rustc --print sysroot):/rust:ro" \
-              -v "$RUNNER_TEMP/arm-portable:/out" -w /src \
+              -v "$RUNNER_TEMP/portable:/out" -w /src \
               -e CARGO_HOME=/out/cargo -e CARGO_TARGET_DIR=/out/target -e HOME=/out \
-              quay.io/pypa/manylinux2014_aarch64@sha256:d89ab181c09f5a25372e3c4afa0e2d08e17f0a9feb5d94d94194b5fd9f5dcace \
+              "quay.io/pypa/$image" \
               bash -ec 'export PATH="/rust/bin:$PATH"; test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.17"; cargo build --locked --release --manifest-path package/solana-shreds-client/Cargo.toml'
-            cp "$RUNNER_TEMP/arm-portable/target/release/libsolana_shreds_client.so" dist/index.linux-arm64-gnu.node
+            cp "$RUNNER_TEMP/portable/target/release/libsolana_shreds_client.so" "dist/index.$platform.node"
           fi
           pnpm pack --pack-destination "$RUNNER_TEMP"
           tar -xf "$RUNNER_TEMP"/validators-dao-solana-shreds-client-*.tgz -C "$RUNNER_TEMP"
