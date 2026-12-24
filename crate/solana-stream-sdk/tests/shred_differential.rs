@@ -1,4 +1,4 @@
-//! The SDK's shred decoder (`solana_stream_sdk::shred`) against `solana-ledger` 4.4.2,
+//! The SDK's shred decoder (`solana_stream_sdk::shred`) against `solana-ledger` 4.5.2,
 //! the code an Agave validator runs, on the same bytes: shreds Agave's `Shredder` makes,
 //! the same shreds corrupted byte by byte, and random bytes.
 //!
@@ -22,12 +22,10 @@ use solana_entry::entry::Entry;
 use solana_hash::Hash;
 use solana_keypair::Keypair;
 use solana_ledger::{
-    shred::{
-        self as agave, layout as agave_layout, ProcessShredsStats, ReedSolomonCache, Shredder,
-    },
+    shred::{self as agave, layout as agave_layout, ProcessShredsStats, Shredder},
     sigverify_shreds::{self, LruCache, SlotPubkeys},
 };
-use solana_perf::packet::{Packet, PacketRef};
+use solana_perf::packet::{bytes::Bytes, BytesPacket, Meta};
 use solana_pubkey::Pubkey;
 use solana_signer::Signer;
 use solana_stream_sdk::shred::{self as sdk, wire, Shred, ShredError};
@@ -189,16 +187,11 @@ struct PacketView {
     verifies_other: bool,
 }
 
-/// `bytes` as a received packet, for Agave's functions that take one. A packet holds at
-/// most `PACKET_DATA_SIZE` bytes.
-fn packet(bytes: &[u8]) -> Option<Packet> {
-    let mut packet = Packet::default();
-    packet
-        .buffer_mut()
-        .get_mut(..bytes.len())?
-        .copy_from_slice(bytes);
-    packet.meta_mut().size = bytes.len();
-    Some(packet)
+/// `bytes` as a received packet, for Agave's functions that take one.
+fn packet(bytes: &[u8]) -> BytesPacket {
+    let mut meta = Meta::default();
+    meta.size = bytes.len();
+    BytesPacket::new(Bytes::copy_from_slice(bytes), meta)
 }
 
 fn le16(bytes: &[u8], at: usize) -> Option<u16> {
@@ -224,41 +217,20 @@ fn agave_chained_merkle_root(bytes: &[u8]) -> Option<Hash> {
     Some(Hash::new_from_array(root.try_into().unwrap()))
 }
 
-/// Agave's `sigverify_shreds::verify_shred_cpu` with `leader` as the slot's leader. A
-/// packet holds at most `PACKET_DATA_SIZE` bytes; for longer input this checks the part
-/// `layout::get_shred` would keep, which is all `verify_shred_cpu` reads.
+/// Agave's `sigverify_shreds::verify_shred_cpu` with `leader` as the slot's leader.
 fn agave_verify_packet(bytes: &[u8], leader: &Pubkey) -> bool {
-    let bytes = if bytes.len() > solana_packet::PACKET_DATA_SIZE {
-        match agave_layout::get_shred_type(bytes) {
-            Ok(agave::ShredType::Data) => &bytes[..sdk::DATA_SHRED_PAYLOAD_SIZE],
-            Ok(agave::ShredType::Code) => &bytes[..sdk::CODE_SHRED_PAYLOAD_SIZE],
-            Err(_) => return false,
-        }
-    } else {
-        bytes
-    };
-    let mut packet = Packet::default();
-    packet.buffer_mut()[..bytes.len()].copy_from_slice(bytes);
-    packet.meta_mut().size = bytes.len();
     let mut leaders = SlotPubkeys::default();
     if let Some(slot) = agave_layout::get_slot(bytes) {
         leaders.insert(slot, *leader);
     }
     let cache = RwLock::new(LruCache::new(16));
-    sigverify_shreds::verify_shred_cpu(PacketRef::from(&packet), &leaders, &cache)
+    sigverify_shreds::verify_shred_cpu(&packet(bytes), &leaders, &cache)
 }
 
 fn agave_packet(bytes: &[u8], leader: &Pubkey, other: &Pubkey) -> PacketView {
     let shred_type = agave_layout::get_shred_type(bytes).ok();
     PacketView {
-        // Agave's get_shred takes a packet; longer input is cut by type, as it would be.
-        shred_len: match packet(bytes) {
-            Some(packet) => agave_layout::get_shred(PacketRef::from(&packet)).map(<[u8]>::len),
-            None => shred_type.map(|shred_type| match shred_type {
-                agave::ShredType::Data => sdk::DATA_SHRED_PAYLOAD_SIZE,
-                agave::ShredType::Code => sdk::CODE_SHRED_PAYLOAD_SIZE,
-            }),
-        },
+        shred_len: agave_layout::get_shred(&packet(bytes)).map(<[u8]>::len),
         // get_signature, get_version, get_parent_offset and the coding header readers
         // are private in solana-ledger: the bytes where its layout puts them.
         signature: bytes.get(..64).map(<[u8]>::to_vec),
@@ -471,6 +443,13 @@ fn entries(rng: &mut Rng, count: usize, with_transactions: bool) -> Vec<Entry> {
         .collect()
 }
 
+/// Data and coding shreds in the order the Shredder returns them: batch by batch.
+fn by_erasure_batch(data: Vec<agave::Shred>, code: Vec<agave::Shred>) -> Vec<agave::Shred> {
+    let mut shreds: Vec<_> = data.into_iter().chain(code).collect();
+    shreds.sort_by_key(agave::Shred::fec_set_index);
+    shreds
+}
+
 fn make_batches() -> Vec<Batch> {
     // Data capacity of an unsigned and a resigned data shred of a 32:32 batch, and of a
     // whole batch: the sizes where the Shredder's output changes shape.
@@ -480,7 +459,6 @@ fn make_batches() -> Vec<Batch> {
     let batch = sdk::DATA_SHREDS_PER_FEC_BLOCK * capacity;
     let batch_resigned = sdk::DATA_SHREDS_PER_FEC_BLOCK * capacity_resigned;
     let mut rng = Rng(0x5eed_0001);
-    let cache = ReedSolomonCache::default();
     let mut stats = ProcessShredsStats::default();
     let mut batches = Vec::new();
     // (slot, parent, reference tick, shred version, next data index, next code index)
@@ -512,7 +490,11 @@ fn make_batches() -> Vec<Batch> {
         let shredder = Shredder::new(slot, parent, tick, version).expect("valid shredder");
         let last = layout == 5;
         // Entry batches of several sizes, from none to several erasure batches.
-        let counts: &[usize] = if last { &[0, 40] } else { &[0, 1, 3, 33, 400] };
+        let counts: &[usize] = if last {
+            &[0, 40]
+        } else {
+            &[0, 1, 3, 33, 400, 600]
+        };
         for &count in counts {
             for with_transactions in [false, true] {
                 for is_last_in_slot in [false, true] {
@@ -525,7 +507,6 @@ fn make_batches() -> Vec<Batch> {
                         rng.hash(),
                         next_data,
                         next_code,
-                        &cache,
                         &mut stats,
                     );
                     push(
@@ -534,6 +515,26 @@ fn make_batches() -> Vec<Batch> {
                         ),
                         leader,
                         shreds,
+                        Some(entries.clone()),
+                    );
+                    if !is_last_in_slot {
+                        continue;
+                    }
+                    // Leaders before Agave 4.5 left room for a retransmitter's signature in
+                    // the last erasure batches of a slot; receivers still accept those.
+                    let leader = rng.keypair();
+                    let (data, code) = shredder.entries_to_resigned_merkle_shreds_for_tests(
+                        &leader,
+                        &entries,
+                        is_last_in_slot,
+                        rng.hash(),
+                        next_data,
+                        next_code,
+                    );
+                    push(
+                        format!("slot {slot} entries {count} txs {with_transactions} resigned"),
+                        leader,
+                        by_erasure_batch(data, code),
                         Some(entries),
                     );
                 }
@@ -570,7 +571,6 @@ fn make_batches() -> Vec<Batch> {
                     rng.hash(),
                     next_data,
                     next_code,
-                    &cache,
                     &mut stats,
                 )
                 .expect("shred a data slice");
@@ -588,7 +588,9 @@ fn make_batches() -> Vec<Batch> {
         for shred in &mut batch.shreds {
             if agave_layout::is_retransmitter_signed_variant(shred.payload()).unwrap() {
                 let mut payload = shred.payload().to_vec();
-                agave_layout::resign_shred(&mut payload, &retransmitter).unwrap();
+                let root = agave_layout::get_merkle_root(&payload).unwrap();
+                let signature = retransmitter.sign_message(root.as_ref());
+                agave_layout::set_retransmitter_signature(&mut payload, &signature).unwrap();
                 *shred = agave::Shred::new_from_serialized_shred(payload).unwrap();
             }
         }
@@ -1036,23 +1038,23 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
     let mut rng = Rng(0x5eed_0006);
     let leader = rng.keypair();
     let other = rng.keypair().pubkey();
-    let cache = ReedSolomonCache::default();
     let mut stats = ProcessShredsStats::default();
     let capacity = agave::ShredData::capacity(sdk::PROOF_ENTRIES_FOR_32_32_BATCH, false).unwrap();
     // One call, three chained batches: two full ones and a resigned last one.
-    let chained = Shredder::new(1_000, 999, 1, 7)
+    let entry = Entry::new(&rng.hash(), 1, vec![]);
+    let entry_size = wincode::serialized_size(&entry).unwrap() as usize;
+    let count = 2 * sdk::DATA_SHREDS_PER_FEC_BLOCK * capacity / entry_size + 1;
+    let (data, code) = Shredder::new(1_000, 999, 1, 7)
         .unwrap()
-        .make_shreds_from_data_slice(
+        .entries_to_resigned_merkle_shreds_for_tests(
             &leader,
-            &rng.bytes(2 * sdk::DATA_SHREDS_PER_FEC_BLOCK * capacity + 1),
+            &vec![entry; count],
             true,
             rng.hash(),
             0,
             0,
-            &cache,
-            &mut stats,
-        )
-        .unwrap();
+        );
+    let chained = by_erasure_batch(data, code);
     // The same leader in another slot.
     let unrelated = Shredder::new(2_000, 1_998, 3, 7)
         .unwrap()
@@ -1063,7 +1065,6 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
             rng.hash(),
             64,
             64,
-            &cache,
             &mut stats,
         )
         .unwrap();

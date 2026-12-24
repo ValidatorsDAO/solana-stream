@@ -2648,7 +2648,7 @@ mod tests {
     use solana_entry::entry::Entry;
     use solana_hash::Hash;
     use solana_keypair::Keypair;
-    use solana_ledger::shred::{ProcessShredsStats, ReedSolomonCache, Shredder};
+    use solana_ledger::shred::{ProcessShredsStats, Shredder};
 
     /// The SDK's decoding of a shred Agave's `Shredder` made.
     fn from_ledger(shred: solana_ledger::shred::Shred) -> Shred {
@@ -2694,7 +2694,6 @@ mod tests {
             Hash::default(),
             0,
             0,
-            &ReedSolomonCache::default(),
             &mut ProcessShredsStats::default(),
         );
         let cfg = ShredsUdpConfig::default();
@@ -2744,7 +2743,6 @@ mod tests {
         let entries = vec![Entry::new(&Hash::default(), 1, vec![])];
         let shredder = Shredder::new(2, 1, 0, 42).expect("create shredder");
         let mut stats = ProcessShredsStats::default();
-        let reed_solomon_cache = ReedSolomonCache::default();
         let shreds: Vec<_> = shredder
             .make_merkle_shreds_from_entries(
                 &keypair,
@@ -2753,7 +2751,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &reed_solomon_cache,
                 &mut stats,
             )
             .into_iter()
@@ -2772,7 +2769,6 @@ mod tests {
         let entries = vec![Entry::new(&Hash::default(), 1, vec![]); 4096];
         let shredder = Shredder::new(2, 1, 0, 42).expect("create shredder");
         let mut stats = ProcessShredsStats::default();
-        let reed_solomon_cache = ReedSolomonCache::default();
         let data_shreds: Vec<_> = shredder
             .make_merkle_shreds_from_entries(
                 &keypair,
@@ -2781,7 +2777,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &reed_solomon_cache,
                 &mut stats,
             )
             .into_iter()
@@ -2819,7 +2814,6 @@ mod tests {
         let second_entries = vec![Entry::new(&Hash::default(), 2, vec![]); 256];
         let shredder = Shredder::new(3, 1, 0, 42).expect("create shredder");
         let mut stats = ProcessShredsStats::default();
-        let reed_solomon_cache = ReedSolomonCache::default();
         let first_data: Vec<_> = shredder
             .make_merkle_shreds_from_entries(
                 &keypair,
@@ -2828,7 +2822,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &reed_solomon_cache,
                 &mut stats,
             )
             .into_iter()
@@ -2844,7 +2837,6 @@ mod tests {
                 Hash::default(),
                 next_index,
                 0,
-                &reed_solomon_cache,
                 &mut stats,
             )
             .into_iter()
@@ -2939,26 +2931,23 @@ mod tests {
         let keypair = Keypair::new();
         let shredder = Shredder::new(2, 1, 0, 42).expect("create shredder");
         let mut stats = ProcessShredsStats::default();
-        let reed_solomon_cache = ReedSolomonCache::default();
         let entries_a = vec![Entry::new(&Hash::default(), 1, vec![]); 3];
         let entries_b = vec![Entry::new(&Hash::default(), 2, vec![]); 5];
-        let header = BlockComponent::new_block_header(1, Hash::new_from_array([0x11; 32]));
-        let update_parent = BlockComponent::new_block_marker(
-            VersionedBlockMarker::from_update_parent(UpdateParentV1 {
+        let header = BlockComponent::new_block_header(1, Hash::new_from_array([0x11; 32]).into());
+        let update_parent =
+            BlockComponent::BlockMarker(VersionedBlockMarker::from_update_parent(UpdateParentV1 {
                 new_parent_slot: 0,
-                new_parent_block_id: Hash::new_from_array([0x22; 32]),
-            }),
-        );
-        let footer = BlockComponent::new_block_marker(VersionedBlockMarker::from_block_footer(
-            BlockFooterV1 {
+                new_parent_block_id: Hash::new_from_array([0x22; 32]).into(),
+            }));
+        let footer =
+            BlockComponent::BlockMarker(VersionedBlockMarker::from_block_footer(BlockFooterV1 {
                 bank_hash: Hash::new_from_array([0x33; 32]),
                 block_producer_time_nanos: 1_700_000_000_000_000_000,
                 block_user_agent: b"agave".to_vec(),
                 block_final_cert: None,
                 skip_reward_cert: None,
                 notar_reward_cert: None,
-            },
-        ));
+            }));
 
         #[derive(Default)]
         struct SlotShreds {
@@ -2987,7 +2976,6 @@ mod tests {
             Hash::default(),
             slot.next_data_index,
             slot.next_code_index,
-            &reed_solomon_cache,
             &mut stats,
         ));
         slot.push(
@@ -2999,7 +2987,6 @@ mod tests {
                     Hash::default(),
                     slot.next_data_index,
                     slot.next_code_index,
-                    &reed_solomon_cache,
                     &mut stats,
                 )
                 .expect("shred the empty entry batch"),
@@ -3011,7 +2998,6 @@ mod tests {
             Hash::default(),
             slot.next_data_index,
             slot.next_code_index,
-            &reed_solomon_cache,
             &mut stats,
         ));
         slot.push(shredder.make_merkle_shreds_from_component(
@@ -3021,7 +3007,6 @@ mod tests {
             Hash::default(),
             slot.next_data_index,
             slot.next_code_index,
-            &reed_solomon_cache,
             &mut stats,
         ));
         slot.push(shredder.make_merkle_shreds_from_entries(
@@ -3031,7 +3016,6 @@ mod tests {
             Hash::default(),
             slot.next_data_index,
             slot.next_code_index,
-            &reed_solomon_cache,
             &mut stats,
         ));
         slot.push(shredder.make_merkle_shreds_from_component(
@@ -3041,7 +3025,6 @@ mod tests {
             Hash::default(),
             slot.next_data_index,
             slot.next_code_index,
-            &reed_solomon_cache,
             &mut stats,
         ));
 
@@ -3124,7 +3107,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &ReedSolomonCache::default(),
                 &mut ProcessShredsStats::default(),
             )
             .into_iter()
@@ -3180,7 +3162,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &ReedSolomonCache::default(),
                 &mut ProcessShredsStats::default(),
             )
             .into_iter()
@@ -3237,7 +3218,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &ReedSolomonCache::default(),
                 &mut ProcessShredsStats::default(),
             )
             .into_iter()
@@ -3277,7 +3257,6 @@ mod tests {
     #[tokio::test]
     async fn evicting_fec_status_cannot_mix_roots_in_a_retained_slot() {
         let agave = Shredder::new(8, 7, 0, 42).unwrap();
-        let cache = ReedSolomonCache::default();
         let make = |hashes| {
             let mut shreds: Vec<_> = agave
                 .make_merkle_shreds_from_entries(
@@ -3287,7 +3266,6 @@ mod tests {
                     Hash::default(),
                     0,
                     0,
-                    &cache,
                     &mut ProcessShredsStats::default(),
                 )
                 .into_iter()
@@ -3362,7 +3340,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &ReedSolomonCache::default(),
                 &mut ProcessShredsStats::default(),
             );
         let data = shreds
@@ -3406,7 +3383,6 @@ mod tests {
     async fn bench_udp_pipeline() {
         const SLOTS: u64 = 300;
         let keypair = Keypair::new_from_array([7; 32]);
-        let reed_solomon_cache = ReedSolomonCache::default();
         let mut stats = ProcessShredsStats::default();
         // ~640 KB of tick entries per slot gives 20 FEC sets of 32 data shreds.
         let entries: Vec<Entry> = (0..13_000)
@@ -3424,7 +3400,6 @@ mod tests {
                 Hash::default(),
                 0,
                 0,
-                &reed_solomon_cache,
                 &mut stats,
             );
             let (data, code): (Vec<_>, Vec<_>) = shreds

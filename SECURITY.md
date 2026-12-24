@@ -32,10 +32,8 @@ Security fixes go to the latest published version of each package.
 
 Use stable Rust for the Agave dependency graph. On x86-64, nightly builds of
 the locked `curve25519-dalek` 4.1.3 may select an affected AVX-512 backend.
-Its 3.2.0 dependency in validator test tooling requires an additional nightly
-SIMD feature to select that backend. Stable builds of those two releases use
-unaffected backends. Agave's declared dependency ranges preclude the fixed
-5.1.0 major. CI also bans 5.0.0, which can select the affected backend on
+Stable builds of that release use unaffected backends. Agave's declared
+dependency range precludes the fixed 5.1.0 major. CI also bans 5.0.0, which can select the affected backend on
 stable. Revisit the exception when the Solana crates support 5.1 or later.
 [RustSec advisory and affected build configurations](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
 
@@ -59,10 +57,9 @@ The optional RocksDB zlib backend previously locked libz-sys 1.1.31. The lock
 now resolves the patched 1.1.33. The normal UDP graph excludes RocksDB.
 [libz-sys advisory](https://rustsec.org/advisories/RUSTSEC-2026-0544.html)
 
-Three additional lockfile warnings warrant keeping their dependency paths visible:
+Two additional lockfile warnings warrant keeping their dependency paths visible:
 
 - `reed-solomon-erasure` 6.0.0, used by UDP recovery, requires `lru` 0.7.x. The patched LRU version is 0.18.2 or newer. The codec uses `get` and `put` with `Vec<usize>` keys. The reported failure requires a key destructor that panics during `pop`. Reassess when the codec changes its cache. [LRU advisory](https://rustsec.org/advisories/RUSTSEC-2026-0253.html)
-- Legacy `rand` 0.7.3 comes through the validator test oracle's precompile verifier. The locked feature graph omits `rand`'s logging feature, required for the reported issue. [rand advisory](https://rustsec.org/advisories/RUSTSEC-2026-0097.html)
 - Legacy `memmap2` 0.5.10 is a dependency of validator-side genesis tooling. It is absent from the standalone UDP consumer's normal/build graph. The patched 0.9.x line is outside the legacy parent's requirement. [memmap2 advisory](https://rustsec.org/advisories/RUSTSEC-2026-0186.html)
 
 ## What the repository checks
