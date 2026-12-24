@@ -76,7 +76,7 @@ With a blocked handler, 4,096 updates delivered in bursts of 64, and a waiting c
 
 A small HTTP/2 receive window may throttle an otherwise fast streaming consumer. SDK 5.0.0 configures **16 MiB stream and connection receive windows** with adaptive sizing disabled for Rust `ShredstreamClient::connect`. Rust consumers using the upstream re-exported `GeyserGrpcClient` need to apply `tune_geyser_grpc_builder` themselves.
 
-The TypeScript `GeyserClient` applies these defaults in the **4.1.0 source code on `main`**. As of 2026-12-02, **npm 4.0.0 is the published package and does not include this change**. Check [npm](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) for subsequent releases. Endpoint and channel options can be overridden by callers.
+The TypeScript `GeyserClient` applies these defaults from npm **4.1.0** on; 4.0.0 and earlier use the upstream ones. Endpoint and channel options can be overridden by callers.
 
 Receive-window tuning does not override server limits, prevent UDP packet loss, or fix an overloaded consumer. See the [ERPC flow-control explanation](https://erpc.global/en/faq/grpc/general/) for details.
 

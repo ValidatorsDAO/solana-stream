@@ -79,9 +79,8 @@ sequence revisions. SDK transaction and slot streams retain their existing
 reconnect/replay semantics. Availability of `SubscribeDeshred` depends on the
 provider. Endpoint verification and test evidence are tracked in
 [the compatibility PR](https://github.com/ValidatorsDAO/solana-stream/pull/145).
-The checked-in TypeScript 4.1.0 wrapper and published Rust 5.0.0
-transport helpers set both receive windows to 16 MiB. Published npm 4.0.0
-requires explicit channel options for that profile.
+The TypeScript SDK 4.1.0 and the Rust 5.0.0 transport helpers set both receive
+windows to 16 MiB. npm 4.0.0 requires explicit channel options for that profile.
 
 ## Released
 
