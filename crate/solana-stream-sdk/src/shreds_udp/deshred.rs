@@ -6,7 +6,7 @@ use crate::{
     Result, SolanaStreamError,
 };
 
-pub(super) fn deshred_payload(shreds: &[Shred]) -> Result<Vec<u8>> {
+fn deshred_payload(shreds: &[Shred]) -> Result<Vec<u8>> {
     shred::deshred(shreds.iter().map(Shred::payload))
         .map_err(|e| SolanaStreamError::Serialization(format!("deshred failed: {e}")))
 }

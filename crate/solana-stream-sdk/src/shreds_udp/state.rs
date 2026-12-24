@@ -32,7 +32,7 @@ pub struct ShredsUdpState {
     pub(super) shred_buffer: Arc<Mutex<ShredBuffers<FecKey, ShredBatch>>>,
     pub(super) slot_data_buffer: Arc<Mutex<ShredBuffers<SlotKey, SlotDataBatch>>>,
     pub(super) recent: Arc<Mutex<RecentFecs>>,
-    pub(super) block_time_cache: Option<BlockTimeCache>,
+    block_time_cache: Option<BlockTimeCache>,
     pub(super) completed_ttl: Duration,
     pub(super) suppressed_ttl: Duration,
     pub(super) warnings: Arc<Mutex<TimedFecs>>,
@@ -208,7 +208,7 @@ impl ShredsUdpState {
         self.finish_segment(ready, false).await;
     }
 
-    pub(super) async fn finish_segment(&self, ready: &ShredReadyBatch, success: bool) {
+    async fn finish_segment(&self, ready: &ShredReadyBatch, success: bool) {
         let mut batches = self.shred_buffer.lock().await;
         let mut recent = self.recent.lock().await;
         let now = Instant::now();

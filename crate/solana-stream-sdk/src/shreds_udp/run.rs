@@ -173,7 +173,7 @@ pub(super) enum ReadyBatchOutcome {
     Failed,
 }
 
-pub(super) fn update_parent_slot(marker: &VersionedBlockMarker) -> Option<u64> {
+fn update_parent_slot(marker: &VersionedBlockMarker) -> Option<u64> {
     let VersionedBlockMarker::V1(marker) = marker;
     match marker.as_update_parent()? {
         VersionedUpdateParent::V1(update) => Some(update.new_parent_slot),
@@ -264,7 +264,7 @@ pub(super) async fn process_ready_batch(
     }
 }
 
-pub(super) fn format_status(slot: u64, version: u16, fec_set: u32, st: &BatchStatus) -> String {
+fn format_status(slot: u64, version: u16, fec_set: u32, st: &BatchStatus) -> String {
     format!(
         "slot={} ver={} fec_set={} have_data={} code={} required_data={:?} required_data_from_data={:?} required_data_from_code={:?} data_complete_seen={} missing_preview={:?} missing_ranges={:?} dup_data={} dup_code={} expected_first_coding_index={:?} expected_num_data={:?} expected_num_coding={:?} coding_summary={}",
         slot,

@@ -234,7 +234,7 @@ pub async fn insert_shred(
     ShredInsertOutcome::Buffered { key, source }
 }
 
-pub(super) async fn insert_slot_data(
+async fn insert_slot_data(
     state: &ShredsUdpState,
     key: FecKey,
     shreds: impl IntoIterator<Item = Shred>,

@@ -11,10 +11,10 @@ use std::{
 
 // Keep two payload references while a segment is in flight (one per FEC
 // and one per slot). Both tables also cap keys for mostly-empty inputs.
-pub(super) const MAX_RESIDENT_SHREDS: usize = 65_536;
+const MAX_RESIDENT_SHREDS: usize = 65_536;
 pub(super) const MAX_IN_FLIGHT_FEC: usize = 2048;
 pub(super) const MAX_IN_FLIGHT_SLOT_VERSIONS: usize = 256;
-pub(super) const MAX_RECENT_FEC: usize = 131_072;
+const MAX_RECENT_FEC: usize = 131_072;
 
 pub(super) struct ShredBuffers<K, V> {
     pub(super) entries: BTreeMap<K, V>,
@@ -82,7 +82,7 @@ pub(super) struct RecentFecs {
 #[derive(Default)]
 pub(super) struct TimedFecs {
     pub(super) entries: HashMap<FecKey, Instant>,
-    pub(super) order: VecDeque<(FecKey, Instant)>,
+    order: VecDeque<(FecKey, Instant)>,
 }
 
 impl TimedFecs {
