@@ -8,12 +8,9 @@ import type {
  * The class the upstream package exports by default. With `module: nodenext`, TypeScript takes
  * that package for CommonJS and finds the class one level deeper than Node.js does.
  */
-type UpstreamClient =
-  typeof import('@triton-one/yellowstone-grpc') extends { default: infer Default }
-    ? Default extends { default: infer Class }
-      ? Class
-      : Default
-    : never
+type UpstreamClient = typeof Client extends { default: infer Class }
+  ? Class
+  : typeof Client
 const UpstreamClient = Client as unknown as UpstreamClient
 
 // A fixed 16 MiB window on BOTH levels avoids a client-side HTTP/2
