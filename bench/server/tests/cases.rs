@@ -22,6 +22,9 @@ use tonic::{Code, Status, Streaming};
 /// The local server answers at once, so this much silence is an end of the stream.
 const SILENCE: Duration = Duration::from_millis(500);
 
+/// How long the official client may take for its next update, reconnecting included.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 /// A slot and the index of a transaction in it.
 type Seen = Vec<(u64, u8)>;
 
@@ -196,10 +199,10 @@ async fn the_official_client_plays_the_cases() {
     let (mut requests, mut updates) = client.subscribe().await.unwrap();
     requests.send(request(1, None)).await.unwrap();
     let mut seen = Seen::new();
-    while let Ok(Some(update)) = timeout(SILENCE, updates.next()).await {
-        seen.extend(transaction(update.unwrap()));
+    while !has_the_result(&reordered, &seen, TRANSACTIONS) {
+        let update = timeout(PATIENCE, updates.next()).await;
+        seen.extend(transaction(update.unwrap().unwrap().unwrap()));
     }
-    assert!(has_the_result(&reordered, &seen, TRANSACTIONS));
 
     // Its reconnecting stream continues from the slot it was in.
     for name in ["geyser-cut", "geyser-lagged"] {
@@ -209,11 +212,11 @@ async fn the_official_client_plays_the_cases() {
         let first = request(1, None);
         let (_requests, mut events) = client.subscribe_with_reconnect(Some(first)).await.unwrap();
         let mut seen = Seen::new();
-        while let Ok(Some(event)) = timeout(SILENCE * 4, events.next()).await {
-            if let GeyserReconnectEvent::Update(update) = event.unwrap() {
+        while !has_the_result(&case, &seen, TRANSACTIONS) {
+            let event = timeout(PATIENCE, events.next()).await.expect(name);
+            if let GeyserReconnectEvent::Update(update) = event.unwrap().unwrap() {
                 seen.extend(transaction(update));
             }
         }
-        assert!(has_the_result(&case, &seen, TRANSACTIONS), "{name}");
     }
 }

@@ -13,8 +13,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .next()
         .ok_or("usage: stream-cases <case.json> [address]")?;
     let address = args.next().unwrap_or_else(|| "127.0.0.1:0".to_owned());
+    let case = Case::read(path);
     let listener = TcpListener::bind(address).await?;
     report(&json!({ "listening": listener.local_addr()?.to_string() }));
-    play(Case::read(path), listener).await?;
+    play(case, listener).await?;
     Ok(())
 }

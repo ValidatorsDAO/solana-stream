@@ -14,10 +14,10 @@ The server prints a JSON line with its address, and one for each subscription: i
 | `service`       | `geyser` or `shredstream`                                                                                                                                                            |
 | `addresses`     | How many addresses the client puts in its filters, in accounts and transactions together. The server refuses another number with `INVALID_ARGUMENT`. When absent, any number will do |
 | `streams`       | What each subscription gets: the first one gets the first entry, and so on. After the last entry, each one gets the last entry again                                                 |
-| `result.slots`  | Ranges of slots, both ends included, that the application must have whole: all three transactions of each. It counts a transaction once                                              |
+| `result.slots`  | Ranges of slots, both ends included, that the application must have whole: all three transactions of a slot in Geyser, the one message of a slot in Shreds. It counts each once      |
 | `result.missed` | Whether the application must hear that updates may be missing                                                                                                                        |
 
-The application may have more than `result.slots`. After a refused position, for example, one client goes on from the oldest slot there is and another from the live one, and both are right. Compare when slot `until` of the last stream has arrived whole, or after a minute.
+The application may have more than `result.slots`. After a refused position, for example, one client goes on from the oldest slot there is and another from the live one, and both are right. It passes at the moment it has all of `result.slots` and, by then, has heard or not heard that updates may be missing, as `result.missed` says. It fails when a minute goes by without that.
 
 A stream sends one round of updates for each slot, from the `from_slot` of the request or from `live`, up to `until`:
 
