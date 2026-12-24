@@ -34,6 +34,8 @@ different types with the same name.
   `BlockComponent::new_block_marker` are now only for Agave's own tests. Write
   `BlockComponent::EntryBatch(entries)` and `BlockComponent::BlockMarker(marker)`.
   `new_entry_batch` refused an empty list; `EntryBatch` does not.
+- **`EntryView`.** `solana_entry::entry::EntryView<D>` needs `D: AsRef<[u8]>` instead of
+  `D: TransactionData`: use `Bytes` where you had `Arc<Vec<u8>>`.
 - **Constants and errors of v1 messages.** `solana-message` 6 no longer has
   `v1::MAX_ADDRESSES`, `v1::MAX_INSTRUCTIONS` and `v1::MAX_SIGNATURES`, nor
   `MessageError::{InvalidHeapSize, TooManySignatures, DuplicateAddresses}`.
