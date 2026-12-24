@@ -47,11 +47,7 @@ import { toDecodedEntries, type DecodedEntry } from './decode-entries'
 const require = createRequire(import.meta.url)
 const { decodeSolanaEntries } = require('@validators-dao/solana-entry-decoder')
 
-enum ShredsClientCommitmentLevel {
-  Processed = 'Processed',
-  Finalized = 'Finalized',
-  Confirmed = 'Confirmed',
-}
+const { ShredsClient } = require('@validators-dao/solana-shreds-client')
 
 /**
  * Decodes the `entries` bytes of a Shreds update.
@@ -72,14 +68,19 @@ export type {
   DecodedTransactionConfig,
 } from './decode-entries'
 
-export { decodeSolanaEntries, ShredsClientCommitmentLevel }
+export { decodeSolanaEntries, ShredsClient }
 
-export { ShredsClient } from './shreds-client'
+export {
+  ShredsClientCommitmentLevel,
+  subscribeShreds,
+} from './subscribe-shreds'
 export type {
-  ShredsStream,
-  ShredsStreamOptions,
-  ShredsStreamStatus,
-} from './shreds-client'
+  ShredsRequest,
+  ShredsStatus,
+  ShredsSubscription,
+  ShredsUpdate,
+  SubscribeShredsOptions,
+} from './subscribe-shreds'
 
 export { classifyBlockMarker } from './block-marker'
 export type { BlockMarkerKind } from './block-marker'

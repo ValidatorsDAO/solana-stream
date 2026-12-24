@@ -38,7 +38,12 @@ const run = (command, args, options) =>
   execFileSync(command, args, { cwd: project, encoding: 'utf8', ...options })
 /** Runs an ES module in the project and parses what it prints. */
 const runModule = (code, input) =>
-  JSON.parse(run('node', ['--input-type=module', '-e', code], { input }))
+  JSON.parse(
+    run('node', ['--input-type=module', '-e', code], {
+      input,
+      timeout: 20_000,
+    }),
+  )
 
 before(() => {
   run('pnpm', ['pack', '--pack-destination', project], {
@@ -192,21 +197,49 @@ test('decodeEntries gives every message version the same shape, with indexes tha
   ])
 })
 
-test('ShredsClient tells why a stream could not be opened, and close() ends the retries', () => {
-  // Port 9 of the loopback interface has no server. The process ends only if close() works.
-  const statuses = runModule(`
-    import { ShredsClient } from '@validators-dao/solana-stream-sdk'
-    const statuses = []
-    const stream = new ShredsClient('http://127.0.0.1:9').subscribeEntries('{}', () => {},
-      (status) => {
-        if (statuses.push(status) < 2) return
-        stream.close()
-        console.log(JSON.stringify(statuses.slice(0, 2)))
-      }, { reconnect: true })
+test('subscribeShreds delivers entries, tells why a stream ended, reconnects and closes', () => {
+  // The server ends each stream after one update. The process ends only if close() works.
+  const events = runModule(`
+    import http2 from 'node:http2'
+    import { subscribeShreds } from '@validators-dao/solana-stream-sdk'
+    const server = http2.createServer().listen(0, '127.0.0.1', () => {
+      const updates = [], statuses = []
+      const stream = subscribeShreds('http://127.0.0.1:' + server.address().port, {
+        onEntries: ({ slot, entries }) => {
+          updates.push([slot, entries instanceof Uint8Array, [...entries]])
+          if (updates.length < 2) return
+          stream.close()
+          console.log(JSON.stringify({ updates, statuses }))
+          process.exitCode = 0
+          server.close()
+          for (const session of sessions) session.destroy()
+        },
+        onStatus: (status) => statuses.push(status),
+        reconnect: true,
+      })
+    })
+    const sessions = new Set()
+    server.on('session', (session) => sessions.add(session))
+    let slot = 6
+    server.on('stream', (stream) => {
+      stream.respond({ ':status': 200, 'content-type': 'application/grpc' }, { waitForTrailers: true })
+      stream.on('wantTrailers', () => stream.sendTrailers({ 'grpc-status': '0' }))
+      stream.on('error', () => {})
+      stream.resume()
+      // A gRPC frame with an Entry: slot, then 3 bytes of entries.
+      stream.end(Buffer.from([0, 0, 0, 0, 7, 8, ++slot, 18, 3, 1, 2, 255]))
+    })
   `)
-  for (const { state, reason, retryInMs } of statuses) {
-    assert.equal(state, 'disconnected')
-    assert.match(reason, /Connection error/)
-    assert.ok(retryInMs > 0)
-  }
+  assert.deepEqual(events.updates, [
+    [7, true, [1, 2, 255]],
+    [8, true, [1, 2, 255]],
+  ])
+  assert.deepEqual(
+    events.statuses.find(({ state }) => state === 'disconnected'),
+    {
+      state: 'disconnected',
+      reason: 'the server ended the stream',
+      retryInMs: 200,
+    },
+  )
 })

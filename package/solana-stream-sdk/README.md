@@ -35,8 +35,7 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
 ## What's New in v4.2.0
 
 - `decodeEntries` decodes the `entries` bytes of a Shreds update into typed objects with one shape for legacy, v0 and v1 transactions. In what `decodeSolanaEntries` returns, `accountKeys` of a legacy or v0 message starts with its length, so `accountKeys[programIdIndex]` is the wrong account. `decodeSolanaEntries` is unchanged; move to `decodeEntries` ([below](#decoding-entries)).
-- `ShredsClient.subscribeEntries` takes a status callback and options, and returns a stream with `close()`. Your application learns that a stream ended and why, and `{ reconnect: true }` subscribes again ([below](#shreds-client)). Calls with two arguments behave as before.
-- `ShredsClient` has types. What you already pass to it stays untyped, so existing code compiles.
+- `subscribeShreds` streams entries with types. Your application learns that a stream ended and why, `reconnect: true` subscribes again, and `close()` ends the subscription ([below](#shreds-client)). `ShredsClient` is unchanged: a stream that ends still only writes a line to stderr there, and nothing subscribes again.
 - `@triton-one/yellowstone-grpc` 10.1.0.
 
 ## What's New in v4.1.0
@@ -196,44 +195,27 @@ Here's a minimal example:
 
 ```typescript
 import {
-  ShredsClient,
-  ShredsClientCommitmentLevel,
+  subscribeShreds,
   // decodeEntries,
 } from '@validators-dao/solana-stream-sdk'
 import 'dotenv/config'
 
-const endpoint = process.env.SHREDS_ENDPOINT!
-
-const client = new ShredsClient(endpoint)
-
-// The filter is experimental
-const request = {
-  accounts: {},
-  transactions: {},
-  slots: {},
-  commitment: ShredsClientCommitmentLevel.Processed,
-}
-
-const stream = client.subscribeEntries(
-  JSON.stringify(request),
-  (_error, json) => {
-    if (!json) return
-    const { slot } = JSON.parse(json)
+const stream = subscribeShreds(process.env.SHREDS_ENDPOINT!, {
+  onEntries: ({ slot, entries }) => {
+    console.log('slot:', slot, 'bytes:', entries.length)
 
     // You can decode entries as needed
-    // const decodedEntries = decodeEntries(new Uint8Array(entries))
-
-    console.log('slot:', slot)
+    // const decodedEntries = decodeEntries(entries)
   },
-  ({ state, reason, retryInMs }) => console.log(state, reason, retryInMs),
-  { reconnect: true },
-)
+  onStatus: (status) => console.log(status),
+  reconnect: true,
+})
 
 // Later: end the subscription.
 // stream.close()
 ```
 
-`state` is `connected` or `disconnected`. With `disconnected`, `reason` says why the stream ended or could not be opened, and `retryInMs` when the next attempt starts; without `retryInMs` the stream is over. `reconnect` is off by default. Shreds are not replayed: what was sent while the stream was down is lost. A stream that delivers nothing for 30 s counts as ended; with filters that match rarely, raise `idleTimeoutMs` or set it to `0`.
+`onStatus` gets `{ state: 'connected' }` or `{ state: 'disconnected', reason, retryInMs }`. `reason` says why the stream ended or could not be opened, and `retryInMs` when the next attempt starts; without `retryInMs` the stream is over. `reconnect` is off by default. Shreds are not replayed: what was sent while the stream was down is lost. A stream that delivers nothing for 30 s counts as ended; with filters that match rarely, raise `idleTimeoutMs` or set it to `0`.
 
 Ensure the environment variable `SHREDS_ENDPOINT` is set correctly.
 
@@ -242,7 +224,7 @@ Ensure the environment variable `SHREDS_ENDPOINT` is set correctly.
 ```typescript
 import { bs58, decodeEntries } from '@validators-dao/solana-stream-sdk'
 
-for (const { transactions } of decodeEntries(new Uint8Array(entries))) {
+for (const { transactions } of decodeEntries(entries)) {
   for (const { signatures, message } of transactions) {
     const { accountKeys, instructions } = message
     for (const { programIdIndex } of instructions) {
@@ -285,8 +267,8 @@ If you keep `decodeSolanaEntries`, skip the first element of these lists in what
 
 ### Shredstream Client
 
-- `ShredsClient`: Client for streaming Solana shreds through shreds endpoints.
-- `ShredsStream`, `ShredsStreamStatus`, `ShredsStreamOptions`: What `subscribeEntries` returns, what its status callback gets, and its options.
+- `subscribeShreds(endpoint, options)`: Streams entries from a shreds endpoint, with a status callback, reconnecting and `close()`. Types: `SubscribeShredsOptions`, `ShredsRequest`, `ShredsUpdate`, `ShredsStatus`, `ShredsSubscription`.
+- `ShredsClient`: The native client, untyped. Its callback gets the update as a JSON string.
 - `ShredsClientCommitmentLevel`: Solana commitment levels (e.g., processed, confirmed, finalized).
 
 ### Utility Exports
