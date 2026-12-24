@@ -7,21 +7,41 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const { name } = JSON.parse(readFileSync('package.json', 'utf8'))
 const types = readFileSync('dist/index.d.ts', 'utf8')
-const names = [
-  ...types.matchAll(/^export declare (?:class|const enum|function) (\w+)/gm),
-].map(([, exported]) => exported)
-if (names.length === 0) throw new Error('dist/index.d.ts declares nothing')
+const declared = types.match(/^export declare .*/gm) ?? []
+if (declared.length === 0) throw new Error('dist/index.d.ts declares nothing')
+const names = declared.map((line) => {
+  const name =
+    /^export declare (?:class|const enum|function) (\w+)\b(?!\$)/.exec(
+      line,
+    )?.[1]
+  if (!name) throw new Error(`Teach this script to export: ${line}`)
+  return name
+})
 
 writeFileSync(
   'dist/index.js',
   `// Written by scripts/write-native-loader.mjs.
 const { arch, platform, report } = process
 
+// Bundlers treat a require in a try block as one that may fail. Without it, rollup moves all
+// four to the top of the file, and esbuild stops when a binary was deleted.
 const binaries = {
-  'darwin-arm64': () => require('./index.darwin-arm64.node'),
-  'darwin-x64': () => require('./index.darwin-x64.node'),
-  'linux-arm64': () => require('./index.linux-arm64-gnu.node'),
-  'linux-x64': () => require('./index.linux-x64-gnu.node'),
+${[
+  ['darwin-arm64', 'darwin-arm64'],
+  ['darwin-x64', 'darwin-x64'],
+  ['linux-arm64', 'linux-arm64-gnu'],
+  ['linux-x64', 'linux-x64-gnu'],
+]
+  .map(
+    ([system, file]) => `  '${system}': () => {
+    try {
+      return require('./index.${file}.node')
+    } catch (error) {
+      throw error
+    }
+  },`,
+  )
+  .join('\n')}
 }
 
 const load = () => {
