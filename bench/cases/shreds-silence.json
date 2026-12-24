@@ -1,0 +1,15 @@
+{
+  "about": "The stream stays open and sends nothing more.",
+  "service": "shredstream",
+  "streams": [
+    { "live": 100, "until": 119, "then": "silence" },
+    { "live": 130, "until": 139, "then": "silence" }
+  ],
+  "result": {
+    "slots": [
+      [100, 119],
+      [130, 139]
+    ],
+    "missed": true
+  }
+}

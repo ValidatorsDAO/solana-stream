@@ -22,6 +22,10 @@ A file is a row of messages. Each has its length in front (`u32`, little-endian)
 
 The benchmarks make shreds from these entries with Agave's `Shredder`, a fixed key and a fixed random seed, in three deliveries: ordered; reordered, where a shred arrives up to 63 places from its turn; and lossy, which is reordered with one shred in five missing.
 
+## Stream cases
+
+[`cases/`](cases/README.md) has streams that end, fall silent, refuse a position, repeat or reorder updates, and `server/` plays them to a client in any language.
+
 ## Run
 
 | Command                                                   | What it reports                                                                                                                                                                                       |

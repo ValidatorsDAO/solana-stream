@@ -1,0 +1,9 @@
+{
+  "about": "The server closes the stream after slot 119. The client continues from the slot it was in, and has every slot.",
+  "service": "geyser",
+  "streams": [
+    { "live": 100, "until": 119, "then": { "status": "UNAVAILABLE" } },
+    { "live": 130, "until": 139, "then": "silence" }
+  ],
+  "result": { "slots": [[100, 139]], "missed": false }
+}

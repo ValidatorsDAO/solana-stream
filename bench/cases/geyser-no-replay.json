@@ -1,0 +1,16 @@
+{
+  "about": "The server takes no position at all. The client goes on at the live tip and says that updates may be missing.",
+  "service": "geyser",
+  "streams": [
+    { "live": 100, "until": 119, "then": { "status": "UNAVAILABLE" } },
+    { "live": 130, "until": 139, "refuse_position": true, "then": "silence" },
+    { "live": 131, "until": 139, "refuse_position": true, "then": "silence" }
+  ],
+  "result": {
+    "slots": [
+      [100, 119],
+      [131, 139]
+    ],
+    "missed": true
+  }
+}

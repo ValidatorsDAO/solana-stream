@@ -1,0 +1,17 @@
+[package]
+name = "stream-cases"
+version = "0.0.0"
+description = "Plays the stream cases of bench/cases to a client in any language. Not published."
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+futures = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+solana-message = { workspace = true }
+solana-stream-sdk = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = { workspace = true }
