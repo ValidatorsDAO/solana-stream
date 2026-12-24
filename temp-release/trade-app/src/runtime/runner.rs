@@ -25,13 +25,6 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// The largest update to accept. tonic stops at 4 MiB, and a full block can be larger.
 const MAX_UPDATE_BYTES: usize = 64 * 1024 * 1024;
 
-/// How long a server may keep refusing a position, for a reason that does not name it, before
-/// it is given up. Servers replay the last 1 to 2 minutes, so by then nothing is left to lose.
-const REFUSED_FOR: Duration = Duration::from_secs(120);
-
-/// An attempt that lived longer was not refused.
-const REFUSAL: Duration = Duration::from_secs(30);
-
 /// A server can count a connection that went silent until it notices, too.
 const SILENT_CONNECTION_COUNTS: Duration = Duration::from_secs(120);
 
@@ -73,10 +66,8 @@ async fn run_with_idle_timeout(
     };
 
     let mut silent_connection_until = Instant::now();
-    let mut refused_at = None;
 
     loop {
-        let started = Instant::now();
         let slot_before = tracked_slot.load(Ordering::Relaxed);
         let stream_result = {
             let grpc_endpoint = grpc_endpoint.clone();
@@ -173,8 +164,7 @@ async fn run_with_idle_timeout(
         .await;
 
         // The stream made progress: the next failure starts with a short delay again.
-        let progressed = tracked_slot.load(Ordering::Relaxed) > slot_before;
-        if progressed {
+        if tracked_slot.load(Ordering::Relaxed) > slot_before {
             reconnect_backoff.reset();
             silent_connection_until = Instant::now();
         }
@@ -202,26 +192,13 @@ async fn run_with_idle_timeout(
         }
 
         let had_position = tracked_slot.load(Ordering::Relaxed) > 0;
-        // A server that is not there for now says nothing about the position.
-        let refused = !progressed
-            && exhausted.is_none()
-            && status.is_none_or(|s| s.code() != Code::Unavailable)
-            && (silent || now - started < REFUSAL);
-        if !refused {
-            refused_at = None;
-        }
-        let refused_long = refused && now - *refused_at.get_or_insert(now) >= REFUSED_FOR;
-        let named = status.is_some_and(refuses_position);
-        if had_position && (named || refused_long) {
+        if had_position && status.is_some_and(refuses_position) {
             warn!(
                 "The server does not replay from the slot to resume from ({e:#}). Continuing \
                  at the live tip: the updates in between are lost."
             );
             tracked_slot.store(0, Ordering::Relaxed);
-            refused_at = None;
-            if named {
-                reconnect_backoff.reset();
-            }
+            reconnect_backoff.reset();
         } else {
             error!("Failed to handle stream: {:?}", e);
             if !had_position {

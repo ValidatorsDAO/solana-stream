@@ -60,10 +60,6 @@ const REFUSED_POSITION = [
   /code: 'Unrecoverable data loss or corruption'(?!.*"(lagged|closed)")/,
 ]
 
-/** The server, or one behind it, is not there for now. That says nothing about the request. */
-export const isUnavailable = (error: unknown): boolean =>
-  /code: 'The service is currently unavailable'/.test(errorText(error))
-
 /** The messages of `error` and its causes, in one line. */
 export const errorText = (error: unknown): string => {
   const messages: string[] = []

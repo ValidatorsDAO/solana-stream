@@ -104,11 +104,12 @@ const ping = { type: 'Update', update: { ping: {} } }
  * Returns the `fromSlot` of each subscription and what the handlers saw.
  */
 const runScript = async (
-  streams: Array<(() => ScriptedStream) | 'unreachable'>,
+  streams: Array<() => ScriptedStream>,
   options: Partial<Parameters<typeof runGeyser>[0]> = {},
   getSlot?: () => Promise<{ slot: string }>,
 ) => {
   const fromSlots: Array<string | undefined> = []
+  const startedAt: number[] = []
   const seen: string[] = []
   const stopped = runGeyser({
     onUpdate: ({ account }) =>
@@ -120,14 +121,13 @@ const runScript = async (
     onUpdatesLost: ({ replayFromSlot }) =>
       void seen.push(`lost:${replayFromSlot}`),
     createClient: () => {
-      if (streams[0] === 'unreachable') {
-        streams.shift()
-        throw new Error('failed to connect to gRPC endpoint')
-      }
       const client = fakeClient((request) => {
         fromSlots.push(request.fromSlot)
-        const next = streams.shift() as (() => ScriptedStream) | undefined
-        return next ? next() : new ScriptedStream([], napiResourceExhausted())
+        startedAt.push(Date.now())
+        const next = streams.shift()
+        return next
+          ? next()
+          : new ScriptedStream([ping], napiResourceExhausted())
       })
       if (getSlot) client.getSlot = getSlot
       return client
@@ -141,7 +141,7 @@ const runScript = async (
     assert.rejects(stopped, /RESOURCE_EXHAUSTED/),
     new Promise((resolve) => realSetTimeout(resolve, 10000).unref()),
   ])
-  return { fromSlots, seen }
+  return { fromSlots, startedAt, seen }
 }
 
 test('RESOURCE_EXHAUSTED stops the runner with the server message', async () => {
@@ -375,7 +375,7 @@ for (const overflow of [false, true]) {
 const napiOutOfRange = (message: string) =>
   napiStatus('Operation was attempted past the valid range', message)
 
-test('a position the server no longer has moves to the oldest slot it has, then to the tip, and the handler is told', async (t) => {
+test('a position the server no longer has moves to the oldest slot it has, and the handler is told', async (t) => {
   t.mock.method(console, 'warn', () => {})
   t.mock.method(console, 'error', () => {})
   skipDelays(t)
@@ -386,18 +386,29 @@ test('a position the server no longer has moves to the oldest slot it has, then 
         `broadcast from ${slot} is not available, last available: ${oldest}`,
       ),
     )
-  const { fromSlots, seen } = await runScript(
-    [
-      () => new ScriptedStream([accountUpdate('500')], napiUnavailable()),
-      refuse(499, 700),
-      refuse(710, 720),
-      () => new ScriptedStream([accountUpdate('900')], napiUnavailable()),
-    ],
-    // The request's own fromSlot is for the first subscription only.
-    { request: { ...REQUEST, fromSlot: '100' } },
+  const drop = (slot: string) => () =>
+    new ScriptedStream([accountUpdate(slot)], napiUnavailable())
+  // The request's own fromSlot is for the first subscription only.
+  const request = { ...REQUEST, fromSlot: '100' }
+  const away = () => new ScriptedStream([], napiUnavailable())
+  const oldest = await runScript(
+    [drop('500'), away, away, away, refuse(499, 700), drop('900')],
+    { request },
   )
-  assert.deepEqual(fromSlots, ['100', '499', '710', undefined, '899'])
-  assert.deepEqual(seen, ['update:500', 'lost:710', 'lost:null', 'update:900'])
+  const kept = Array(4).fill('499')
+  assert.deepEqual(oldest.fromSlots, ['100', ...kept, '710', '899'])
+  // The oldest slots go while the runner waits: the long delays of the cut are over.
+  assert.equal(oldest.startedAt[5] - oldest.startedAt[4], 1000)
+  // Told when the stream continues, so that what the handler loads reaches into it.
+  assert.deepEqual(oldest.seen, ['update:500', 'lost:710', 'update:900'])
+
+  // The server moved on in the meantime: do not chase it.
+  const tip = await runScript(
+    [drop('500'), refuse(499, 700), refuse(710, 720), drop('900')],
+    { request },
+  )
+  assert.deepEqual(tip.fromSlots, ['100', '499', '710', undefined, '899'])
+  assert.deepEqual(tip.seen, ['update:500', 'lost:null', 'update:900'])
 })
 
 test('a drop before the first update resumes from where the chain was, or is told', async (t) => {
@@ -486,34 +497,6 @@ test('a silence long after an update does not report its bank', async (t) => {
   assert.deepEqual(seen, ['update:500', 'update:600'])
 })
 
-test('a slot that the server refuses for 2 minutes is given up, whatever it says', async (t) => {
-  t.mock.method(console, 'warn', () => {})
-  t.mock.method(console, 'error', () => {})
-  skipDelays(t)
-  // The client reports its own reconnects, and a server can ping before it refuses.
-  const refuse = () =>
-    new ScriptedStream(
-      [disconnected([], '499'), ping],
-      napiStatus('Internal error', 'some other words'),
-    )
-  const { fromSlots, seen } = await runScript([
-    () => new ScriptedStream([accountUpdate('500')], napiUnavailable()),
-    // Neither a network that is down nor a server that is says anything about the slot.
-    ...Array(10).fill('unreachable'),
-    ...Array(10).fill(() => new ScriptedStream([], napiUnavailable())),
-    // The delay between attempts is 30 s by now: at 0, 30, 60, 90 and 120 s.
-    ...Array(5).fill(refuse),
-    () => new ScriptedStream([accountUpdate('900')], napiUnavailable()),
-  ])
-  assert.deepEqual(fromSlots, [
-    undefined,
-    ...Array(15).fill('499'),
-    undefined,
-    '899',
-  ])
-  assert.equal(seen.filter((event) => event === 'lost:null').length, 1)
-})
-
 test('an error that does not blame the position keeps it', async (t) => {
   t.mock.method(console, 'error', () => {})
   skipDelays(t)
@@ -527,8 +510,9 @@ test('an error that does not blame the position keeps it', async (t) => {
       ),
     // Richat, to a client that reads too slowly.
     () => new ScriptedStream([accountUpdate('501')], napiOutOfRange('lagged')),
+    () => new ScriptedStream([], napiStatus('Internal error', 'other')),
   ])
-  assert.deepEqual(fromSlots, [undefined, '499', '500'])
+  assert.deepEqual(fromSlots, [undefined, '499', '500', '500'])
   assert.deepEqual(seen, ['update:500', 'update:501'])
 })
 

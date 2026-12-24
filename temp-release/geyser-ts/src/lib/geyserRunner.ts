@@ -6,12 +6,11 @@ import type {
 
 import {
   errorText,
-  isUnavailable,
   refusedPosition,
   resourceExhaustedMessage,
 } from '@/lib/grpcStatus'
 import { createIdleWatchdog } from '@/lib/idleWatchdog'
-import { createResumePoint } from '@/lib/resumePoint'
+import { createResumePoint, type LostUpdates } from '@/lib/resumePoint'
 import { createUpdateQueue } from '@/lib/updateQueue'
 import { getUpdateSlot } from '@/lib/updateSlots'
 import { withResumeSlot, writeRequest } from '@/lib/subscription'
@@ -60,13 +59,11 @@ export type DisconnectedHandler = (
 
 /**
  * The server no longer has the slot to resume from, or the stream dropped before it had one,
- * so updates may be missing and nothing resends them. The stream continues from `replayFromSlot`, or at the live tip when it is
- * null. Load the current state (over RPC, for example), and keep what you load when a
- * replayed update carries an older slot.
+ * so updates may be missing and nothing resends them. Sent when the stream continues: from
+ * `replayFromSlot`, or at the live tip when it is null. Load the current state (over RPC, for
+ * example), and keep what you load when a replayed update carries an older slot.
  */
-export interface UpdatesLostEvent {
-  replayFromSlot: string | null
-}
+export type UpdatesLostEvent = LostUpdates
 
 export type UpdatesLostHandler = (
   event: UpdatesLostEvent,
@@ -250,8 +247,6 @@ export const runGeyser = async ({
       let silent = false
       let startSlot: number | null = null
       let opened = false
-      let reached = false
-      const startedAt = Date.now()
       const watchdog = createIdleWatchdog(idleTimeoutMs)
       watchdog.silence.catch(() => {
         silent = true
@@ -260,7 +255,6 @@ export const runGeyser = async ({
         const client = createClient()
         await client.connect()
         const version = await client.getVersion()
-        reached = true
         const position = resumePoint.fromSlot()
         // A drop before the first update would leave no position. The server knows one; some
         // servers do not answer this.
@@ -314,16 +308,21 @@ export const runGeyser = async ({
             resumePoint.onDisconnected(event.replayFromSlot)
             overflow = enqueueControl(event)
             // Within seconds of the start the stream has no position of its own.
-            if (event.replayFromSlot === null && !overflow) {
-              overflow = enqueueControl({
-                type: 'UpdatesLost',
-                replayFromSlot: null,
-              })
-            }
+            if (event.replayFromSlot === null) resumePoint.onSkipped()
             if (overflow) stream.destroy(overflow)
             return
           }
           if (!started) start()
+          // Told now, not at the drop: what the handler loads must not end before the stream
+          // begins.
+          const lostUpdates = resumePoint.takeLostUpdates()
+          if (lostUpdates) {
+            overflow = enqueueControl({ type: 'UpdatesLost', ...lostUpdates })
+            if (overflow) {
+              stream.destroy(overflow)
+              return
+            }
+          }
           const update = event.update as any
           if (update?.ping != undefined) {
             writeRequest(stream, { ping: { id: 1 } }).catch((error) =>
@@ -370,15 +369,7 @@ export const runGeyser = async ({
         if (opened && silent && !started) start()
         const hadPosition =
           resumePoint.fromSlot() !== null || Boolean(currentRequest.fromSlot)
-        const named = hadPosition ? refusedPosition(error) : null
-        // Whatever the reason, do not ask for the same slot forever.
-        const notRefused =
-          !hadPosition || !reached || exhausted !== null || isUnavailable(error)
-        const lost =
-          named ??
-          (resumePoint.onFailure({ startedAt, notRefused, silent }, now)
-            ? { oldestSlot: null }
-            : null)
+        const lost = hadPosition ? refusedPosition(error) : null
         if (lost) {
           resumePoint.onLost(lost.oldestSlot, now)
           currentRequest = { ...currentRequest, fromSlot: undefined }
@@ -392,7 +383,7 @@ export const runGeyser = async ({
           console.error(`Connection failed. Retrying ...`, error)
         }
         // A stream dropped, and nobody knows where it was.
-        const unknownPosition = started && !hadPosition
+        if (started && !hadPosition) resumePoint.onSkipped()
         // The stream did not report this drop itself (it fell silent, or gave up).
         const partialBanks = resumePoint.takePartialBanks()
         if (partialBanks.length > 0) {
@@ -402,11 +393,8 @@ export const runGeyser = async ({
             replayFromSlot,
           })
         }
-        if ((lost || unknownPosition) && !overflow) {
-          overflow = enqueueControl({ type: 'UpdatesLost', replayFromSlot })
-        }
         if (overflow) throw overflow
-        retries = sawUpdates || named ? 0 : retries + 1
+        retries = sawUpdates || lost ? 0 : retries + 1
         if (retries > maxRetries) {
           throw error
         }
