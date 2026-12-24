@@ -48,7 +48,7 @@ For an existing TypeScript project, install the published library with `pnpm add
 
 ### 2. Rust: run the Shreds gRPC client
 
-Requires **Rust 1.98.1+** and access to a Shreds gRPC endpoint.
+Requires **Rust 1.99.1+** and access to a Shreds gRPC endpoint.
 
 ```bash
 git clone https://github.com/ValidatorsDAO/solana-stream.git

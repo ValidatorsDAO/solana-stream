@@ -2,12 +2,13 @@
 //! makes, the Merkle root, the leader's signature and deshredding, without
 //! `solana-ledger`.
 //!
-//! Each piece follows `solana-ledger` 4.5.2 and names the function it follows:
+//! Each piece follows `solana-ledger` 4.4.1 and names the function it follows there:
 //! `src/shred.rs` (variants, headers, [`Shred`]), `src/shred/merkle.rs` (payload layout,
 //! decoding, Merkle root), `src/shred/shred_data.rs` and `src/shred/shred_code.rs`
 //! (`sanitize`), `src/shred/merkle_tree.rs` (the tree), `src/shred/wire.rs` ([`wire`]),
 //! `src/sigverify_shreds.rs` ([`wire::verify_shred`]) and `src/shredder.rs` ([`deshred`]).
-//! The SDK's differential tests run both on the same bytes, corrupted ones included.
+//! The SDK's differential tests run it and `solana-ledger` 4.5.2 on the same bytes,
+//! corrupted ones included.
 //!
 //! Agave 4.5.2 produces and accepts only Merkle shreds whose erasure batches chain to
 //! the previous batch's Merkle root. It also accepts batches that leave room for a

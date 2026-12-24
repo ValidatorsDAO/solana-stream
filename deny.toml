@@ -11,24 +11,17 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-# - Two vulnerabilities (ed25519-dalek 1.0.1, curve25519-dalek 3.2.0) come only
-#   through the dev-dependency solana-ledger (-> solana-runtime -> agave-precompiles).
-#   Since 5.0 `udp` does not build it, and scripts/check-udp-deps.sh (CI) fails if
-#   ed25519-dalek below 2.0.0 or curve25519-dalek below 4.1.3 enters what `udp` builds.
+# - scripts/check-udp-deps.sh (CI) fails if ed25519-dalek below 2.0.0 or curve25519-dalek
+#   below 4.1.3 enters what `udp` builds. Agave 4.5 no longer brings either into the tests.
 # - The following four unmaintained crates are notices, not vulnerabilities; they are ignored
 #   wherever they appear and the gate does not check them. bincode 1.3.3 is in the
 #   default and `udp` builds (solana-entry, solana-rpc-client) and cannot be avoided;
 #   instant, libsecp256k1 and paste are reached only through solana-ledger today.
 ignore = [
-  # ed25519-dalek 1.0.1 and curve25519-dalek 3.2.0 via agave-precompiles: Agave uses
-  # them to verify ed25519 precompile instructions. The oracle attack needs a signing
-  # API, and the timing issue needs secret scalars; verification has neither.
-  { id = "RUSTSEC-2022-0093", reason = "agave-precompiles 4.4.2 (dev-dependency solana-ledger): verification only" },
-  { id = "RUSTSEC-2024-0344", reason = "agave-precompiles 4.4.2 (dev-dependency solana-ledger): verification only" },
-  # Agave's 3.x and 4.x constraints cannot resolve to the 5.1 fix. Both affected
-  # backends in these majors require nightly. CI, release and supported builds
+  # Agave's 4.x constraint cannot resolve to the 5.1 fix. The affected backend in this
+  # major requires nightly. CI, release and supported builds
   # use stable Rust; keep the version that enables AVX-512 on stable out below.
-  { id = "RUSTSEC-2026-0620", reason = "Agave dalek 3.x/4.x on stable cannot select the affected AVX-512 backend; see SECURITY.md and bans.deny" },
+  { id = "RUSTSEC-2026-0620", reason = "Agave dalek 4.x on stable cannot select the affected AVX-512 backend; see SECURITY.md and bans.deny" },
   # UDP exposes DateTime<Utc> in its public TransactionsBySlot type. Removing
   # it changes the API; Agave also uses chrono transitively in the test graph.
   { id = "RUSTSEC-2026-0543", reason = "Unmaintained with no patched version; retained for UDP API compatibility and Agave tooling" },

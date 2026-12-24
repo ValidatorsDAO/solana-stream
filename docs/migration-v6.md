@@ -30,6 +30,10 @@ different types with the same name.
 - **Block markers.** The parent and block ids inside a marker
   (`BlockComponentPayload::BlockMarker`) are `BlockId` instead of `Hash`. Call `.to_hash()`
   on one to get the `Hash`; `Hash` converts with `.into()`.
+- **Making block components.** `BlockComponent::new_entry_batch` and
+  `BlockComponent::new_block_marker` are now only for Agave's own tests. Write
+  `BlockComponent::EntryBatch(entries)` and `BlockComponent::BlockMarker(marker)`.
+  `new_entry_batch` refused an empty list; `EntryBatch` does not.
 - **Constants and errors of v1 messages.** `solana-message` 6 no longer has
   `v1::MAX_ADDRESSES`, `v1::MAX_INSTRUCTIONS` and `v1::MAX_SIGNATURES`, nor
   `MessageError::{InvalidHeapSize, TooManySignatures, DuplicateAddresses}`.
@@ -38,7 +42,8 @@ different types with the same name.
 
 `sanitize()` on a v1 message, which `VersionedTransaction::verify_and_hash_message()` also
 runs, used to reject more than 64 addresses, more than 64 instructions, more than 12
-signatures, a repeated address, and a heap size out of range. `solana-message` 6 checks what
+signatures, a repeated address, and a heap size that is out of range or not a multiple of
+1024. `solana-message` 6 checks what
 the wire format can hold (255 addresses, 255 instructions) and leaves the other limits to the
 bank. If your code took a successful `sanitize()` to mean that a bank would accept the
 transaction, check those limits yourself or simulate the transaction.

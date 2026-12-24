@@ -1,4 +1,4 @@
-//! The SDK's shred decoder (`solana_stream_sdk::shred`) against `solana-ledger` 4.4.2,
+//! The SDK's shred decoder (`solana_stream_sdk::shred`) against `solana-ledger` 4.5.2,
 //! the code an Agave validator runs, on the same bytes: shreds Agave's `Shredder` makes,
 //! the same shreds corrupted byte by byte, and random bytes.
 //!
@@ -490,7 +490,11 @@ fn make_batches() -> Vec<Batch> {
         let shredder = Shredder::new(slot, parent, tick, version).expect("valid shredder");
         let last = layout == 5;
         // Entry batches of several sizes, from none to several erasure batches.
-        let counts: &[usize] = if last { &[0, 40] } else { &[0, 1, 3, 33, 400] };
+        let counts: &[usize] = if last {
+            &[0, 40]
+        } else {
+            &[0, 1, 3, 33, 400, 600]
+        };
         for &count in counts {
             for with_transactions in [false, true] {
                 for is_last_in_slot in [false, true] {
