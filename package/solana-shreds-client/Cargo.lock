@@ -3123,11 +3123,12 @@ dependencies = [
 
 [[package]]
 name = "solana-shreds-client"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "futures",
  "napi",
  "napi-derive",
+ "prost",
  "rustls",
  "serde",
  "serde_json",
@@ -3222,7 +3223,7 @@ dependencies = [
 
 [[package]]
 name = "solana-stream-sdk"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "dashmap",
  "futures",

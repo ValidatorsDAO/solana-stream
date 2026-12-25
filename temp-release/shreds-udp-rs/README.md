@@ -6,7 +6,7 @@ Both receivers read `SHREDS_UDP_RECOVERY_MODE` at startup. Choose `data-only` fo
 
 ## Quick start
 
-This template uses `solana-stream-sdk` 6.0.0 with the `udp` feature and requires Rust 1.99.1 or later. The SDK decodes shreds without `solana-ledger`, a consumer-side `[patch.crates-io]`, or libclang.
+This template uses `solana-stream-sdk` 6.2.0 with the `udp` feature and requires Rust 1.99.1 or later. The SDK decodes shreds without `solana-ledger`, a consumer-side `[patch.crates-io]`, or libclang.
 
 The receive loops in `src/main.rs` and `src/bin/generic_logger.rs` do not check that the
 slot's leader signed a shred. To drop shreds the leader did not sign, call
