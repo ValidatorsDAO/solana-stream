@@ -1,16 +1,10 @@
 //! Fixed 32:32 erasure batches, following Agave v4.5.0-rc.1's
 //! `ledger/src/shred/{filter,merkle}.rs`.
 
-use std::sync::LazyLock;
-
-use reed_solomon_erasure::ReedSolomon;
-
-use super::{field::Field, *};
+use super::*;
 
 const DATA: usize = DATA_SHREDS_PER_FEC_BLOCK;
 const TOTAL: usize = DATA + CODING_SHREDS_PER_FEC_BLOCK;
-static CODEC: LazyLock<ReedSolomon<Field>> =
-    LazyLock::new(|| ReedSolomon::new(DATA, TOTAL - DATA).expect("fixed 32:32 erasure config"));
 
 impl Shred {
     /// Structural Family 1 checks for a decoded (already sanitized) shred.
@@ -194,46 +188,25 @@ pub fn recover_fec_set<'a>(
             bytes
         })
         .collect();
-    let missing_data = received[..DATA].contains(&None);
-    if missing_data {
-        let mut shards: Vec<_> = payloads
-            .iter_mut()
-            .enumerate()
-            .map(|(pos, bytes)| {
-                let span = if pos < DATA {
-                    SIZE_OF_SIGNATURE..data_end
-                } else {
-                    SIZE_OF_CODING_SHRED_HEADERS..code_end
-                };
-                (&mut bytes[span], received[pos].is_some())
-            })
-            .collect();
-        if count == DATA {
-            // Any 32 distinct shards define a unique codeword. Compute only the
-            // missing parity and check the whole committed tree below.
-            CODEC.reconstruct(&mut shards).map_err(|_| bad.clone())?;
+    // Any 32 distinct shards define a unique codeword. Make the other 32 from the first 32, by
+    // position, of those that arrived. The rest of those is made too, and compared below.
+    let (mut known, mut missing) = (Vec::with_capacity(DATA), Vec::with_capacity(TOTAL - DATA));
+    for (pos, bytes) in payloads.iter_mut().enumerate() {
+        let shard = if pos < DATA {
+            &mut bytes[SIZE_OF_SIGNATURE..data_end]
         } else {
-            CODEC
-                .reconstruct_data(&mut shards)
-                .map_err(|_| bad.clone())?;
+            &mut bytes[SIZE_OF_CODING_SHRED_HEADERS..code_end]
+        };
+        if received[pos].is_some() && known.len() < DATA {
+            known.push((pos as u8, &*shard));
+        } else {
+            missing.push((pos as u8, shard));
         }
     }
-    if !missing_data || count > DATA {
-        // With extra supplied shards, reconstruct_data can ignore some parity.
-        // Re-encode every parity row and compare the received bytes below.
-        let (data, parity) = payloads.split_at_mut(DATA);
-        let data: Vec<_> = data
-            .iter()
-            .map(|p| &p[SIZE_OF_SIGNATURE..data_end])
-            .collect();
-        let mut parity: Vec<_> = parity
-            .iter_mut()
-            .map(|p| &mut p[SIZE_OF_CODING_SHRED_HEADERS..code_end])
-            .collect();
-        CODEC
-            .encode_sep(&data, &mut parity)
-            .map_err(|_| bad.clone())?;
-    }
+    codec::complete(
+        known.as_slice().try_into().expect("counted above"),
+        missing.as_mut_slice().try_into().expect("the other half"),
+    );
 
     // Binary heap layout: leaves occupy [64,128); the root is at 1.
     let mut tree: [Hash; 2 * TOTAL] = std::array::from_fn(|_| Hash::default());

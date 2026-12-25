@@ -7,8 +7,8 @@ license = "Apache-2.0"
 publish = false
 
 # No solana-ledger here, not even for the tests: it turns on features of shared crates for the
-# whole build, like `simd-accel` of reed-solomon-erasure, and the benchmarks would measure an SDK
-# that its users do not have. The package in shreds/ has it, and makes the shreds.
+# whole build, and the benchmarks would measure an SDK that its users do not have. The package in
+# shreds/ has it, and makes the shreds.
 [dependencies]
 solana-stream-sdk = { workspace = true, features = ["udp"] }
 

@@ -40,9 +40,9 @@ use thiserror::Error;
 #[macro_use]
 mod common;
 mod code;
+mod codec;
 mod data;
 mod fec;
-mod field;
 mod headers;
 mod merkle;
 mod variant;
