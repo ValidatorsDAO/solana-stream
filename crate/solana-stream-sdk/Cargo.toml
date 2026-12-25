@@ -1,6 +1,6 @@
 [package]
 name = "solana-stream-sdk"
-version = "6.0.0"
+version = "6.1.0"
 description = "Rust SDK for Solana streaming data"
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
@@ -10,6 +10,10 @@ license = "Apache-2.0"
 repository = "https://github.com/ValidatorsDAO/solana-stream"
 keywords = ["solana", "blockchain", "streaming", "grpc", "shreds"]
 categories = ["api-bindings", "network-programming"]
+
+# Without this, docs.rs has no page for the modules behind `udp`.
+[package.metadata.docs.rs]
+features = ["udp"]
 
 [features]
 default = []
