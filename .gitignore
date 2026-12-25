@@ -49,6 +49,8 @@ node_modules/
 # Rust
 target/
 Cargo.lock
+# What the native npm packages are built from
+!package/*/Cargo.lock
 
 # Lockfiles from installing a starter in temp-release/ on its own
 temp-release/*/pnpm-lock.yaml
