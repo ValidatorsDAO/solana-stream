@@ -111,7 +111,7 @@ Receive-window tuning does not override server limits, prevent UDP packet loss, 
 | Yellowstone transport | Retain separate 16 MiB connection and stream windows and existing caller overrides. A larger receive window or compression would need a same-provider comparison under the target RTT and stream mix. |
 | Reconnect and replay | A replay may resend transactions. The TypeScript starter awaits asynchronous invalidations in stream order. Applications own idempotency, fork rollback and the handling of data dropped under sustained overload. |
 | Entry decoding at the JS boundary | The native decoder borrows its input Buffer and returns the existing JSON shape, including decimal-string v1 priority fees. Synchronous decoding and JS object creation still cost event-loop time. A new binary or worker API needs its own ownership and cancellation contract. |
-| Rust code generation | Keep portable release settings and existing library implementations. The one exception is the multiplication in the repair of shreds, which asks the processor for AVX2 when it runs and needs `unsafe` for the SIMD loads and stores. No processor is required to have it. |
+| Rust code generation | Keep portable release settings and existing library implementations. The one exception is the erasure code in the repair of shreds, which is the SDK's own. It asks the processor for AVX2 when it runs and needs `unsafe` for the SIMD loads and stores. No processor is required to have it. |
 
 ## Rust UDP dependencies in v5
 

@@ -188,8 +188,8 @@ pub fn recover_fec_set<'a>(
             bytes
         })
         .collect();
-    // Any 32 distinct shards define a unique codeword. Make the other 32 from the first ones
-    // that arrived. The rest of those is made too, and compared with what arrived below.
+    // Any 32 distinct shards define a unique codeword. Make the other 32 from the first 32, by
+    // position, of those that arrived. The rest of those is made too, and compared below.
     let (mut known, mut missing) = (Vec::with_capacity(DATA), Vec::with_capacity(TOTAL - DATA));
     for (pos, bytes) in payloads.iter_mut().enumerate() {
         let shard = if pos < DATA {

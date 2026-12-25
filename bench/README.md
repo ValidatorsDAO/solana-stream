@@ -26,7 +26,7 @@ Shreds are made from these entries with Agave's `Shredder` and a fixed key, into
 cargo run -p solana-stream-bench-shreds --example make
 ```
 
-The benchmarks deliver them in three ways: ordered; reordered, where a shred arrives up to 63 places from its turn; and lossy, which is reordered with one shred in five missing. The order and the losses come from a seed. Each round takes the next seed, because the codec remembers how it repaired the losses it has seen, and a receiver does not see the same ones twice.
+The benchmarks deliver them in three ways: ordered; reordered, where a shred arrives up to 63 places from its turn; and lossy, which is reordered with one shred in five missing. The order and the losses come from a seed. Each round takes the next seed, because a receiver does not see the same losses twice.
 
 Reordered shreds are repaired too: when the last data shred of a set arrives, enough others are there to have made it already.
 

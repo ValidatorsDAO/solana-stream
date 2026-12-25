@@ -57,8 +57,9 @@ The optional RocksDB zlib backend previously locked libz-sys 1.1.31. The lock
 now resolves the patched 1.1.33. The normal UDP graph excludes RocksDB.
 [libz-sys advisory](https://rustsec.org/advisories/RUSTSEC-2026-0544.html)
 
-One additional lockfile warning warrants keeping its dependency path visible:
+Two additional lockfile warnings warrant keeping their dependency paths visible:
 
+- `lru` 0.7.8 is required by `reed-solomon-erasure` 6.0.0, which `solana-ledger` brings into the tests. The SDK depends on neither, and they are absent from the standalone UDP consumer's normal/build graph. The patched version is 0.18.2 or newer. [LRU advisory](https://rustsec.org/advisories/RUSTSEC-2026-0253.html)
 - Legacy `memmap2` 0.5.10 is a dependency of validator-side genesis tooling. It is absent from the standalone UDP consumer's normal/build graph. The patched 0.9.x line is outside the legacy parent's requirement. [memmap2 advisory](https://rustsec.org/advisories/RUSTSEC-2026-0186.html)
 
 ## What the repository checks

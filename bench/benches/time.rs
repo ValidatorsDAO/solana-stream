@@ -27,8 +27,7 @@ fn benches(c: &mut Criterion) {
                 datagrams(&input.shreds, delivery, seed)
             };
             assert_eq!(runtime.block_on(receive(&arrive())), transactions);
-            // A new order for each round. The codec remembers how it repaired the losses it
-            // has seen, and a receiver does not see the same ones twice.
+            // A new order for each round, because a receiver does not see the same losses twice.
             group.bench_function(format!("shreds_to_transactions/{delivery:?}"), |b| {
                 b.iter_batched_ref(
                     &mut arrive,
