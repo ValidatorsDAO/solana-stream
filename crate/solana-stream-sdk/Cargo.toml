@@ -11,6 +11,10 @@ repository = "https://github.com/ValidatorsDAO/solana-stream"
 keywords = ["solana", "blockchain", "streaming", "grpc", "shreds"]
 categories = ["api-bindings", "network-programming"]
 
+# Without this, docs.rs has no page for the modules behind `udp`.
+[package.metadata.docs.rs]
+features = ["udp"]
+
 [features]
 default = []
 # UDP shred reception, shred decoding and signature checks (`shred`), and deshredding.

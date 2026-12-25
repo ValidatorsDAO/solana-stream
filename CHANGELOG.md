@@ -25,8 +25,9 @@
 
 ## Rust SDK 6.1.0
 
-- `udp`: the repair of missing shreds multiplies with the SIMD instructions of the processor, AVX2 or NEON. With AVX2 it takes about a quarter of the instructions it took, SHA-256 aside. The processor is asked when the program runs, so a binary still runs where AVX2 is missing, as fast as before. Shreds that arrive out of order are repaired too, so this is not only about loss. [Numbers](docs/performance.md#the-repair-itself).
-- The public API is that of 6.0.0, and nothing in your code has to change. Inside, the source is now split into files of at most 400 lines, one job each.
+- `udp`: the repair of missing shreds multiplies with the SIMD instructions of the processor, AVX2 or NEON. With AVX2 it takes about a quarter of the instructions it took, SHA-256 aside. The processor is asked when the program runs, so a binary still runs where AVX2 is missing, as fast as before. Shreds that arrive out of order are repaired too, so this is not only about loss. A build that also contains `solana-ledger` had SIMD before, from a feature that crate turns on, and does not get faster. [Numbers](docs/performance.md#the-repair-itself).
+- The public API is that of 6.0.0, and nothing in your code has to change. Inside, the source is now split into files of at most 400 lines, one job each. Log lines of the receiver have a longer target for it, such as `solana_stream_sdk::shreds_udp::run`: a filter on `solana_stream_sdk::shreds_udp` still matches, unless it compares the whole name.
+- docs.rs shows the modules behind the `udp` feature, `shreds_udp` and `shred`.
 
 ## Rust SDK 6.0.0 - 2026-12-24
 
