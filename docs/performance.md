@@ -94,18 +94,18 @@ AMD Ryzen 9 5950X, Node.js 24.24.0. The machine did other work at the same time 
 
 | Median of the rounds | Official client | `GeyserClient` 4.4.0 | Rounds |
 | --- | ---: | ---: | ---: |
-| Updates a second, as fast as the client takes them | 8,129 | 25,782 | 5 |
-| CPU time of the process for each of them | 94.8 µs | 28.0 µs | 5 |
-| The same with `subscribeWithReconnect`, updates a second | 8,391 | 26,717 | 5 |
-| The same with `for await`, updates a second | 6,407 | 16,022 | 5 |
-| Of 20,000 updates a second, taken | 6,948 | 19,998 | 5 |
-| At 3,000 updates a second: from the server to the handler, mean | 2.95 ms | 1.27 ms | 12 |
-| At 1,000 updates a second, mean | 0.96 ms | 0.75 ms | 12 |
-| At 300 updates a second, mean | 1.39 ms | 1.17 ms | 5 |
+| Updates a second, as fast as the client takes them | 9,449 | 39,087 | 5 |
+| CPU time of the process for each of them | 90.3 µs | 30.4 µs | 5 |
+| The same with `subscribeWithReconnect`, updates a second | 9,275 | 32,274 | 5 |
+| The same with `for await`, updates a second | 12,473 | 69,754 | 5 |
+| Of 20,000 updates a second, taken | 10,813 | 20,014 | 5 |
+| At 3,000 updates a second: from the server to the handler, mean | 0.64 ms | 0.47 ms | 10 |
+| At 1,000 updates a second, mean | 0.55 ms | 0.45 ms | 10 |
+| At 300 updates a second, mean | 1.25 ms | 1.29 ms | 5 |
 
-The two clients ran in turn, each in a process of its own, against a server on the same machine that sends transactions of a mainnet block: AMD Ryzen 9 5950X, Node.js 24.24.0. **The machine was overloaded by other work (load 90 to 180 on 32 threads)**, so read the ratios and not the times: a quiet machine takes several times as many updates with either client. As fast as it could, `GeyserClient` took 1.7 to 3.5 times as many updates in each round, for 2.7 to 3.6 times less CPU time, and with `for await` 1.7 to 3.1 times as many. At 3,000 a second and below, the delays are about the same: only the three updates of a slot arrive together. An update from a remote server has the network on top.
+The two clients ran in turn, each in a process of its own, against a server on the same machine that sends transactions of a mainnet block: AMD Ryzen 9 5950X, Node.js 24.24.0. The machine did other work at the same time (load 21 to 77 on 32 threads), so read the ratios and not the times: a quiet machine takes more updates with either client. As fast as it could, `GeyserClient` took 3.1 to 4.1 times as many updates in each round, for 2.9 to 3.6 times less CPU time, and with `for await` 2.9 to 7.6 times as many. The official client kept up with 20,000 updates a second in two of the five rounds. At 3,000 a second and below, the delays are about the same: only the three updates of a slot arrive together. An update from a remote server has the network on top.
 
-`GeyserClient` hands over one update after the other, like the official client: what a handler awaits is done before the next one, and timers and I/O get their turn after a millisecond. That costs a part of what the batches save.
+`GeyserClient` hands over one update after the other, each in a turn of the event loop, like the official client. What a handler awaits without I/O or a timer is done before the next update, and timers and I/O run in between. That costs a part of what the batches save.
 
 Run it with `node bench/geyser.mjs [updates a second] [rounds]`. The file says what to build first. The [Geyser client comparison](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/geyser-bench.yml) workflow does the same on a GitHub runner.
 

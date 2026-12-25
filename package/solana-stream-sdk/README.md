@@ -34,7 +34,7 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
 
 ## What's New in v4.4.0
 
-- `GeyserClient` takes every update that has arrived at once, where the upstream client asks for each on its own. A busy stream costs about a third of the CPU time, and your handler keeps up with about three times as many updates ([numbers](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/performance.md#geyser-updates-to-your-handler)). Your code stays the same: the methods, streams, updates, options and errors are those of the upstream client.
+- `GeyserClient` takes every update that has arrived at once, where the upstream client asks for each on its own. A busy stream costs about a third of the CPU time, and your handler keeps up with three to four times as many updates ([numbers](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/performance.md#geyser-updates-to-your-handler)). Your code stays the same: the methods, streams, updates, options and errors are those of the upstream client.
 - When a server ends a stream, a slow reader still gets every update that arrived. The upstream client drops the ones it has read ahead, up to 15, and `for await` throws `ERR_STREAM_PREMATURE_CLOSE`.
 
 ## What's New in v4.3.0
