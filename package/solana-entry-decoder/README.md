@@ -79,14 +79,14 @@ const { decodeSolanaEntries } = require('@validators-dao/solana-entry-decoder')
 
 ### Recommended Usage
 
-For TypeScript projects, it's recommended to import directly from [Solana Stream SDK](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk), which exports the decoder in a more convenient way:
+For TypeScript projects, it's recommended to import directly from [Solana Stream SDK](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk), which from 4.2.0 on exports a typed decoder, `decodeEntries`:
 
 ```bash
 pnpm add @validators-dao/solana-stream-sdk
 ```
 
 ```typescript
-import { decodeSolanaEntries } from '@validators-dao/solana-stream-sdk'
+import { decodeEntries } from '@validators-dao/solana-stream-sdk'
 ```
 
 You can find comprehensive usage examples [here](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-ts).

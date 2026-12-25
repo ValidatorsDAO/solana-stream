@@ -35,6 +35,9 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
 ## What's New in v4.2.0
 
 - `decodeEntries` decodes the `entries` bytes of a Shreds update into typed objects with one shape for legacy, v0 and v1 transactions. In what `decodeSolanaEntries` returns, `accountKeys` of a legacy or v0 message starts with its length, so `accountKeys[programIdIndex]` is the wrong account. `decodeSolanaEntries` is unchanged; move to `decodeEntries` ([below](#decoding-entries)).
+- `subscribeShreds` streams entries with types. Your application learns that a stream ended and why, `reconnect: true` subscribes again, and `close()` ends the subscription ([below](#shreds-client)). `ShredsClient` keeps its types and arguments. A stream that ends now also writes a line to stderr there; nothing subscribes again.
+- `GeyserClient` has its types in a project with `module: nodenext` or `node16`. You can remove a workaround such as `// @ts-expect-error`. A fake client in a test, such as `{ subscribe: async () => null }`, needs a cast there now, as it already did with a bundler.
+- `@triton-one/yellowstone-grpc` 10.1.0.
 
 ## What's New in v4.1.0
 
@@ -193,45 +196,27 @@ Here's a minimal example:
 
 ```typescript
 import {
-  ShredsClient,
-  ShredsClientCommitmentLevel,
+  subscribeShreds,
   // decodeEntries,
 } from '@validators-dao/solana-stream-sdk'
 import 'dotenv/config'
 
-const endpoint = process.env.SHREDS_ENDPOINT!
+const stream = subscribeShreds(process.env.SHREDS_ENDPOINT!, {
+  onEntries: ({ slot, entries }) => {
+    console.log('slot:', slot, 'bytes:', entries.length)
 
-const client = new ShredsClient(endpoint)
+    // You can decode entries as needed
+    // const decodedEntries = decodeEntries(entries)
+  },
+  onStatus: (status) => console.log(status),
+  reconnect: true,
+})
 
-// The filter is experimental
-const request = {
-  accounts: {},
-  transactions: {},
-  slots: {},
-  commitment: ShredsClientCommitmentLevel.Processed,
-}
-
-const connect = () => {
-  console.log('Connecting to:', endpoint)
-
-  client.subscribeEntries(
-    JSON.stringify(request),
-    (_error: any, buffer: any) => {
-      if (!buffer) {
-        return
-      }
-      const { slot } = JSON.parse(buffer)
-
-      // You can decode entries as needed
-      // const decodedEntries = decodeEntries(new Uint8Array(entries))
-
-      console.log('slot:', slot)
-    },
-  )
-}
-
-connect()
+// Later: end the subscription.
+// stream.close()
 ```
+
+`onStatus` gets `{ state: 'connected' }` or `{ state: 'disconnected', reason, retryInMs }`. `reason` says why the stream ended or could not be opened, and `retryInMs` when the next attempt starts; without `retryInMs` the stream is over. `reconnect` is off by default. Shreds are not replayed: what was sent while the stream was down is lost. A stream that delivers nothing for 30 s counts as ended; with filters that match rarely, raise `idleTimeoutMs` or set it to `0`.
 
 Ensure the environment variable `SHREDS_ENDPOINT` is set correctly.
 
@@ -240,7 +225,7 @@ Ensure the environment variable `SHREDS_ENDPOINT` is set correctly.
 ```typescript
 import { bs58, decodeEntries } from '@validators-dao/solana-stream-sdk'
 
-for (const { transactions } of decodeEntries(new Uint8Array(entries))) {
+for (const { transactions } of decodeEntries(entries)) {
   for (const { signatures, message } of transactions) {
     const { accountKeys, instructions } = message
     for (const { programIdIndex } of instructions) {
@@ -253,7 +238,7 @@ for (const { transactions } of decodeEntries(new Uint8Array(entries))) {
 }
 ```
 
-Keys, signatures and instruction data are `Uint8Array`. In a version `0` message, an index in `accounts` past the end of `accountKeys` points into the addresses that the lookup tables load, which are not part of the entry.
+Keys, signatures and instruction data are `Uint8Array`. `config.priorityFee` of a v1 message is a `bigint`, which `JSON.stringify` does not take: convert it first. In a version `0` message, an index in `accounts` past the end of `accountKeys` points into the addresses that the lookup tables load, which are not part of the entry.
 
 If you keep `decodeSolanaEntries`, skip the first element of these lists in what it returns: `signatures`, `accounts` and `data` in every version, and `accountKeys`, `instructions`, `addressTableLookups` and the index lists of a lookup in legacy and v0 messages. It is the encoded length, as an array.
 
@@ -283,7 +268,8 @@ If you keep `decodeSolanaEntries`, skip the first element of these lists in what
 
 ### Shredstream Client
 
-- `ShredsClient`: Client for streaming Solana shreds through shreds endpoints.
+- `subscribeShreds(endpoint, options)`: Streams entries from a shreds endpoint, with a status callback, reconnecting and `close()`. Types: `SubscribeShredsOptions`, `ShredsRequest`, `ShredsUpdate`, `ShredsStatus`, `ShredsSubscription`.
+- `ShredsClient`: The native client, untyped. Its callback gets the update as a JSON string.
 - `ShredsClientCommitmentLevel`: Solana commitment levels (e.g., processed, confirmed, finalized).
 
 ### Utility Exports
