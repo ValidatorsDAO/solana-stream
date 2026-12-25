@@ -29,6 +29,7 @@ const result = spawnSync(
   [
     ...['build', '--platform', '--release', '--no-js', '--cross-compile'],
     ...['--target', `${target}.2.17`, '--output-dir', 'dist'],
+    ...['--', '--locked'],
   ],
   { env, stdio: 'inherit' },
 )
