@@ -173,7 +173,8 @@ test('nothing arrives after close(), however busy the stream is', async () => {
     write()
   })
   for (let round = 0; round < 200; round += 1) {
-    // Node.js ends a connection on which many streams are cancelled.
+    // One for each round: the server of Node.js before 24.24 refuses new streams on a connection
+    // where many were cancelled.
     const connection = await GeyserConnection.connect(endpoint)
     const stream = await connection.subscribe()
     assert.ok(await stream.read())
@@ -257,7 +258,8 @@ test('a stream that reconnects tells where the connection dropped', async () => 
 
 test('a read ends when the task that receives fails', async () => {
   const endpoint = await serve((stream) => stream.end())
-  // Too long for a duration: the Rust client panics when it computes the next delay.
+  // Too long for a duration: yellowstone-grpc-client 17.0.0 panics when it computes the next
+  // delay.
   const backoff = { initialIntervalMs: 1000, multiplier: 1e300 }
   const connection = await GeyserConnection.connect(endpoint, null, null, {
     backoff,
