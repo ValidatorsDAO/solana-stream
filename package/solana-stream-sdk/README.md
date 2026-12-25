@@ -32,6 +32,10 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
   <img src="https://storage.slv.dev/PoweredBySolana.svg" alt="Powered By Solana" width="200px" height="95px">
 </a>
 
+## What's New in v4.3.0
+
+- `subscribeShreds` gets the bytes of an update from the native client as they are. Until 4.2.0, every byte became a number in a JSON text and was read back, which was most of the work of receiving a large update. Your code stays the same.
+
 ## What's New in v4.2.0
 
 - `decodeEntries` decodes the `entries` bytes of a Shreds update into typed objects with one shape for legacy, v0 and v1 transactions. In what `decodeSolanaEntries` returns, `accountKeys` of a legacy or v0 message starts with its length, so `accountKeys[programIdIndex]` is the wrong account. `decodeSolanaEntries` is unchanged; move to `decodeEntries` ([below](#decoding-entries)).
