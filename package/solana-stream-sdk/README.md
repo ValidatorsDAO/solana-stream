@@ -108,6 +108,8 @@ Or with pnpm:
 pnpm add @validators-dao/solana-stream-sdk
 ```
 
+In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.3.0`. Without a version, pnpm 11 takes the newest that is more than 24 hours old, and says nothing about a newer one.
+
 ## Usage
 
 ### Geyser Client (TypeScript)
