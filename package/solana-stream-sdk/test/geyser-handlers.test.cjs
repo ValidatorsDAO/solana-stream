@@ -76,7 +76,8 @@ test('a handler that awaits setImmediate() misses nothing', async () => {
     await client.connect()
     return client.subscribe()
   }
-  for (let round = 0; round < 5; round += 1) {
+  // Where the order is wrong only at the edge of a batch, most streams are lucky.
+  for (let round = 0; round < 60; round += 1) {
     const stream = await open()
     for (let slot = 1; slot <= 500; slot += 1) {
       const [update] = await once(stream, 'data')
