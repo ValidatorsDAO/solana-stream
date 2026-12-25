@@ -6,24 +6,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Default)]
 pub struct ShredMetrics {
     pub(super) payload_size_mismatch: AtomicU64,
-    pub(super) payload_trailing: AtomicU64,
-    pub(super) payload_len_merkle_data: AtomicU64,
-    pub(super) payload_len_legacy: AtomicU64,
-    pub(super) payload_len_with_nonce: AtomicU64,
-    pub(super) payload_len_other: AtomicU64,
-    pub(super) sanitize_fail_code: AtomicU64,
-    pub(super) slot_window_future: AtomicU64,
-    pub(super) slot_window_past: AtomicU64,
-    pub(super) fec_mismatch: AtomicU64,
-    pub(super) index_oob: AtomicU64,
-    pub(super) duplicate_conflict: AtomicU64,
+    payload_trailing: AtomicU64,
+    payload_len_merkle_data: AtomicU64,
+    payload_len_legacy: AtomicU64,
+    payload_len_with_nonce: AtomicU64,
+    payload_len_other: AtomicU64,
+    sanitize_fail_code: AtomicU64,
+    slot_window_future: AtomicU64,
+    slot_window_past: AtomicU64,
+    fec_mismatch: AtomicU64,
+    index_oob: AtomicU64,
+    duplicate_conflict: AtomicU64,
     pub(super) entry_decode_failed: AtomicU64,
-    pub(super) fec_set_evicted_on_decode: AtomicU64,
-    pub(super) block_marker_footer: AtomicU64,
-    pub(super) block_marker_header: AtomicU64,
-    pub(super) block_marker_update_parent: AtomicU64,
-    pub(super) block_marker_genesis_certificate: AtomicU64,
-    pub(super) block_marker_unknown: AtomicU64,
+    fec_set_evicted_on_decode: AtomicU64,
+    block_marker_footer: AtomicU64,
+    block_marker_header: AtomicU64,
+    block_marker_update_parent: AtomicU64,
+    block_marker_genesis_certificate: AtomicU64,
+    block_marker_unknown: AtomicU64,
 }
 
 impl ShredMetrics {
@@ -31,7 +31,7 @@ impl ShredMetrics {
     pub fn block_marker_count(&self, kind: BlockMarkerKind) -> u64 {
         self.block_marker_counter(kind).load(Ordering::Relaxed)
     }
-    pub(super) fn block_marker_counter(&self, kind: BlockMarkerKind) -> &AtomicU64 {
+    fn block_marker_counter(&self, kind: BlockMarkerKind) -> &AtomicU64 {
         match kind {
             BlockMarkerKind::BlockFooter => &self.block_marker_footer,
             BlockMarkerKind::BlockHeader => &self.block_marker_header,

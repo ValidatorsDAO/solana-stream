@@ -16,13 +16,12 @@ use std::{sync::atomic::Ordering, time::Instant};
 
 pub(super) const COMMON_HEADER_LEN: usize = 83;
 pub(super) const CODING_HEADER_LEN: usize = 6;
-pub(super) const SHRED_PAYLOAD_SIZE: usize = PACKET_DATA_SIZE - SIZE_OF_NONCE;
+const SHRED_PAYLOAD_SIZE: usize = PACKET_DATA_SIZE - SIZE_OF_NONCE;
 // Agave Merkle data shreds (`merkle::ShredData::SIZE_OF_PAYLOAD`).
-pub(super) const MERKLE_DATA_SHRED_PAYLOAD_SIZE: usize = DATA_SHRED_PAYLOAD_SIZE;
-pub(super) const MERKLE_DATA_SHRED_PAYLOAD_WITH_NONCE: usize =
-    MERKLE_DATA_SHRED_PAYLOAD_SIZE + SIZE_OF_NONCE;
+const MERKLE_DATA_SHRED_PAYLOAD_SIZE: usize = DATA_SHRED_PAYLOAD_SIZE;
+const MERKLE_DATA_SHRED_PAYLOAD_WITH_NONCE: usize = MERKLE_DATA_SHRED_PAYLOAD_SIZE + SIZE_OF_NONCE;
 // Maximum UDP payload we expect to receive (legacy/repair shreds with nonce).
-pub(super) const MAX_UDP_PAYLOAD_SIZE: usize = PACKET_DATA_SIZE;
+const MAX_UDP_PAYLOAD_SIZE: usize = PACKET_DATA_SIZE;
 
 #[derive(Debug, Clone)]
 pub struct DecodedShred {
@@ -61,7 +60,7 @@ pub(super) fn decode_shred(payload: &[u8]) -> Option<DecodedShred> {
     }
 }
 
-pub(super) async fn prefilter_shred(
+async fn prefilter_shred(
     datagram: &UdpDatagram,
     state: &ShredsUdpState,
     cfg: &ShredsUdpConfig,
@@ -275,7 +274,7 @@ pub(super) async fn prefilter_shred(
     Some(decoded)
 }
 
-pub(super) async fn warn_once(state: &ShredsUdpState, key: FecKey, msg: &str, warn_once: bool) {
+async fn warn_once(state: &ShredsUdpState, key: FecKey, msg: &str, warn_once: bool) {
     if !warn_once {
         warn!(
             "slot={} ver={} fec_set={} {}",

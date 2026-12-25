@@ -4,7 +4,7 @@ use crate::Result;
 use std::time::Instant;
 use tokio::net::UdpSocket;
 
-pub(super) const DEFAULT_MAX_DATAGRAM_SIZE: usize = 65_536;
+const DEFAULT_MAX_DATAGRAM_SIZE: usize = 65_536;
 
 /// A raw UDP datagram without any decoding assumptions.
 #[derive(Debug, Clone)]
@@ -19,8 +19,8 @@ pub struct UdpDatagram {
 
 /// Minimal UDP receiver for Shredstream traffic.
 pub struct UdpShredReceiver {
-    pub(super) socket: UdpSocket,
-    pub(super) buffer: Vec<u8>,
+    socket: UdpSocket,
+    buffer: Vec<u8>,
 }
 
 impl UdpShredReceiver {

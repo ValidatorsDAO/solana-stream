@@ -54,7 +54,7 @@ pub(super) fn resolve_config_path(
     (None, searched)
 }
 
-pub(super) fn env_bool_opt(name: &str) -> Option<bool> {
+fn env_bool_opt(name: &str) -> Option<bool> {
     env::var(name).ok().and_then(|v| {
         let v = v.to_ascii_lowercase();
         match v.as_str() {
@@ -69,7 +69,7 @@ pub(super) fn env_parse_u64(name: &str) -> Option<u64> {
     env::var(name).ok().and_then(|v| v.parse::<u64>().ok())
 }
 
-pub(super) fn env_parse_u16(name: &str) -> Option<u16> {
+fn env_parse_u16(name: &str) -> Option<u16> {
     env::var(name).ok().and_then(|v| v.parse::<u16>().ok())
 }
 
@@ -112,11 +112,7 @@ pub(super) fn load_config_str(raw: &str) -> Option<ShredsUdpConfigFile> {
         .ok()
 }
 
-pub(super) fn parse_watch_list(
-    primary_var: &str,
-    legacy_var: &str,
-    defaults: &[&str],
-) -> Vec<Pubkey> {
+fn parse_watch_list(primary_var: &str, legacy_var: &str, defaults: &[&str]) -> Vec<Pubkey> {
     if let Ok(raw) = env::var(primary_var) {
         let parsed = parse_pubkeys(Some(raw.as_str()), &[]);
         if !parsed.is_empty() {

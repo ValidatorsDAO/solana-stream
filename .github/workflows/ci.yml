@@ -40,6 +40,8 @@ jobs:
         run: bash scripts/run-gitleaks.sh git --redact --config .gitleaks.toml --log-opts=--all .
       - name: Tracked-file hygiene gate
         run: bash scripts/check-oss-hygiene.sh
+      - name: No source file over 400 lines
+        run: bash scripts/check-file-length.sh
       - name: Hygiene gate self-test
         run: bash scripts/tests/check-oss-hygiene.test.sh
       - name: udp dependency gate self-test

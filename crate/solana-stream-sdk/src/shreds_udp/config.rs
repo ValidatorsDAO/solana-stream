@@ -98,7 +98,7 @@ impl ShredsUdpConfig {
         cfg
     }
 
-    pub(super) fn apply_file(mut self, file: ShredsUdpConfigFile) -> Self {
+    fn apply_file(mut self, file: ShredsUdpConfigFile) -> Self {
         if let Some(v) = file.bind_addr {
             self.bind_addr = v;
         }

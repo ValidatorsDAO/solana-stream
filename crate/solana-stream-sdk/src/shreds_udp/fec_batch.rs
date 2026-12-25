@@ -4,7 +4,6 @@ use super::{
     buffers::BufferedShreds,
     metrics::ShredMetrics,
     prefilter::{CODING_HEADER_LEN, COMMON_HEADER_LEN},
-    slot_batch::missing_ranges,
 };
 use crate::shred::{self, Shred};
 use std::{
@@ -14,9 +13,9 @@ use std::{
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct FecCommitment {
-    pub(super) root: solana_hash::Hash,
-    pub(super) chain: solana_hash::Hash,
-    pub(super) resigned: bool,
+    root: solana_hash::Hash,
+    chain: solana_hash::Hash,
+    resigned: bool,
 }
 
 impl FecCommitment {
@@ -84,27 +83,27 @@ pub struct BatchStatus {
 
 #[derive(Clone, Default)]
 pub(super) struct ShredBatch {
-    pub(super) observed: Option<ObservedFec>,
+    observed: Option<ObservedFec>,
     pub(super) recovery: Recovery,
     pub(super) data_shreds: HashMap<u32, Shred>,
     pub(super) code_shreds: HashMap<u32, Shred>,
-    pub(super) required_data: Option<usize>,
-    pub(super) required_data_from_data: Option<usize>,
-    pub(super) required_data_from_code: Option<usize>,
-    pub(super) data_complete_seen: bool,
-    pub(super) expected_first_coding_index: Option<u32>,
-    pub(super) expected_num_data: Option<u16>,
-    pub(super) expected_num_coding: Option<u16>,
-    pub(super) dup_data: usize,
-    pub(super) dup_code: usize,
+    required_data: Option<usize>,
+    required_data_from_data: Option<usize>,
+    required_data_from_code: Option<usize>,
+    data_complete_seen: bool,
+    expected_first_coding_index: Option<u32>,
+    expected_num_data: Option<u16>,
+    expected_num_coding: Option<u16>,
+    dup_data: usize,
+    dup_code: usize,
 }
 
 impl ShredBatch {
-    pub(super) fn update_required_data(&mut self, required: usize) {
+    fn update_required_data(&mut self, required: usize) {
         self.required_data = Some(self.required_data.map_or(required, |cur| cur.max(required)));
     }
 
-    pub(super) fn update_required_data_from_data(&mut self, required: usize) {
+    fn update_required_data_from_data(&mut self, required: usize) {
         self.required_data_from_data = Some(
             self.required_data_from_data
                 .map_or(required, |cur| cur.max(required)),
@@ -112,7 +111,7 @@ impl ShredBatch {
         self.update_required_data(required);
     }
 
-    pub(super) fn update_required_data_from_code(&mut self, required: usize) {
+    fn update_required_data_from_code(&mut self, required: usize) {
         self.required_data_from_code = Some(
             self.required_data_from_code
                 .map_or(required, |cur| cur.max(required)),
@@ -262,7 +261,7 @@ impl ShredBatch {
 pub(super) struct CodingHeaderInfo {
     pub(super) num_data_shreds: u16,
     pub(super) num_coding_shreds: u16,
-    pub(super) position: u16,
+    position: u16,
     pub(super) first_coding_index: u32,
 }
 
@@ -316,7 +315,7 @@ pub(super) fn decode_coding_header(shred: &Shred) -> Option<CodingHeaderInfo> {
     })
 }
 
-pub(super) fn summarize_coding_headers(code_shreds: &HashMap<u32, Shred>) -> CodingHeaderSummary {
+fn summarize_coding_headers(code_shreds: &HashMap<u32, Shred>) -> CodingHeaderSummary {
     let mut summary = CodingHeaderSummary::default();
     let mut num_data = BTreeSet::new();
     let mut num_coding = BTreeSet::new();
@@ -340,4 +339,36 @@ pub(super) fn summarize_coding_headers(code_shreds: &HashMap<u32, Shred>) -> Cod
     summary.num_coding_shreds = num_coding.into_iter().collect();
     summary.first_coding_indices = first_indices.into_iter().collect();
     summary
+}
+
+fn missing_ranges(
+    fec_set: u32,
+    required: Option<usize>,
+    data_shreds: &HashMap<u32, Shred>,
+) -> Vec<(u32, u32)> {
+    let Some(req) = required else {
+        return Vec::new();
+    };
+    let mut ranges = Vec::new();
+    let mut start: Option<u32> = None;
+    let mut last_missing: Option<u32> = None;
+    for idx in fec_set..(fec_set + req as u32) {
+        if data_shreds.contains_key(&idx) {
+            if let (Some(s), Some(e)) = (start.take(), last_missing.take()) {
+                ranges.push((s, e));
+                if ranges.len() >= 6 {
+                    return ranges;
+                }
+            }
+        } else {
+            if start.is_none() {
+                start = Some(idx);
+            }
+            last_missing = Some(idx);
+        }
+    }
+    if let (Some(s), Some(e)) = (start, last_missing) {
+        ranges.push((s, e));
+    }
+    ranges
 }

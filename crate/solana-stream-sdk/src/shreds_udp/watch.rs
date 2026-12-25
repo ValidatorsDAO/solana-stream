@@ -13,7 +13,7 @@ pub struct WatchEvent {
     pub details: Vec<MintDetail>,
 }
 
-pub(super) fn detail_action_priority(action: Option<&str>) -> u8 {
+fn detail_action_priority(action: Option<&str>) -> u8 {
     match action {
         Some("buy") | Some("sell") => 2,
         Some("create") => 1,

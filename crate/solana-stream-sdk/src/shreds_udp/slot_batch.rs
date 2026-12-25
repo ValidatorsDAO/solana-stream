@@ -5,7 +5,7 @@ use super::{
     metrics::ShredMetrics,
 };
 use crate::shred::Shred;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub(super) struct SlotKey {
@@ -15,10 +15,10 @@ pub(super) struct SlotKey {
 
 #[derive(Clone, Default)]
 pub(super) struct SlotDataBatch {
-    pub(super) observed: BTreeMap<u32, ObservedFec>,
+    observed: BTreeMap<u32, ObservedFec>,
     pub(super) data_shreds: BTreeMap<u32, Shred>,
-    pub(super) data_complete_indices: BTreeSet<u32>,
-    pub(super) boundary: Option<u32>,
+    data_complete_indices: BTreeSet<u32>,
+    boundary: Option<u32>,
 }
 
 impl SlotDataBatch {
@@ -102,36 +102,4 @@ impl SlotDataBatch {
         // reordered data or parity can still unlock both segments.
         None
     }
-}
-
-pub(super) fn missing_ranges(
-    fec_set: u32,
-    required: Option<usize>,
-    data_shreds: &HashMap<u32, Shred>,
-) -> Vec<(u32, u32)> {
-    let Some(req) = required else {
-        return Vec::new();
-    };
-    let mut ranges = Vec::new();
-    let mut start: Option<u32> = None;
-    let mut last_missing: Option<u32> = None;
-    for idx in fec_set..(fec_set + req as u32) {
-        if data_shreds.contains_key(&idx) {
-            if let (Some(s), Some(e)) = (start.take(), last_missing.take()) {
-                ranges.push((s, e));
-                if ranges.len() >= 6 {
-                    return ranges;
-                }
-            }
-        } else {
-            if start.is_none() {
-                start = Some(idx);
-            }
-            last_missing = Some(idx);
-        }
-    }
-    if let (Some(s), Some(e)) = (start, last_missing) {
-        ranges.push((s, e));
-    }
-    ranges
 }
