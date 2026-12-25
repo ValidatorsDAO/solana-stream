@@ -193,7 +193,7 @@ against what it names.
 - `geyser-rs`, `geyser-ts`: the same code as `client/geyser-rs` and `client/geyser-ts`.
 - `shreds-udp-rs`: enables `udp`. On 4.0 it carried the rust-rocksdb
   `[patch.crates-io]` lines; since 5.0 it needs none.
-- `trade-app`: the published SDK (4.0 then, 6.0 now), but its own runner. It trades at processed commitment without
+- `trade-app`: the published SDK, but its own runner. It trades at processed commitment without
   de-duplication, and the 4.0 runner replays from the last confirmed slot after each
   reconnect, which would resend recent pool creations. Add de-duplication before you
   switch it to `subscribe_with_reconnect`.

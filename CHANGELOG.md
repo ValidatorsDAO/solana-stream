@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- npm `@validators-dao/solana-stream-sdk` 4.4.0: `GeyserClient` reads through `GeyserConnection` of the native client 2.3.0, which hands over every update that has arrived at once. Methods, streams, updates, options and errors are those of the upstream client, and a test compares the two. One thing is better: when the server ends a stream, a slow reader still gets every update that arrived, where the upstream client drops up to 15. [Numbers](docs/performance.md#geyser-updates-to-your-handler).
-- Native `@validators-dao/solana-shreds-client` 2.3.0 adds `GeyserConnection`, which reads Yellowstone gRPC streams in batches: one read takes every update that has arrived, where the official Node.js client crosses between Rust and JavaScript once for each. It takes the options of the official client and uses the same Rust client underneath. The Shreds functions are unchanged.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.2.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
 - `client/shreds-ts` subscribes again when the stream ends, cannot be opened or falls silent, and logs why. Its commented example of decoding uses `decodeEntries`. It stopped receiving without a word before.
 - `shreds-rs` subscribes again when the stream ends, fails, falls silent for 30 s or cannot be opened, and logs why. Before, it stopped receiving and kept running.
@@ -22,11 +20,23 @@
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
 
+## TypeScript SDK 4.4.0 - 2026-12-25
+
+Published from commit `358279e7` using npm trusted publishing, with a provenance statement. The registry tarball has SHA-256 `a89b4946cdc2b87f970dfca93b5931c27ac725dd0e6dbd0ad36fa64b9891e789`. [Package](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk/v/4.4.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51769735911)
+
+- `GeyserClient` reads through `GeyserConnection` of the native client 2.3.0, which hands over every update that has arrived at once. Methods, streams, updates, options and errors are those of the upstream client, and a test compares the two. One thing is better: when the server ends a stream, a slow reader still gets every update that arrived, where the upstream client drops up to 15. [Numbers](docs/performance.md#geyser-updates-to-your-handler).
+
+## Native Shreds client 2.3.0 - 2026-12-25
+
+Published from commit `e7565574` using npm trusted publishing, with a provenance statement. The registry tarball has SHA-256 `0b04fe90ff0cc73298d01fbe8ef843cb1446a25100ae1547dff38ab5f9730df7`. [Package](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.3.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51764595900) · [Build and tests on four platforms](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51757295792)
+
+- `GeyserConnection` is new. It reads Yellowstone gRPC streams in batches: one read takes every update that has arrived, where the official Node.js client crosses between Rust and JavaScript once for each. It takes the options of the official client and uses the same Rust client underneath. The Shreds functions are unchanged.
+
 ## Rust SDK 6.2.0 - 2026-12-25
 
 Published from commit `e7565574` using crates.io trusted publishing. The registry archive has SHA-256 `23db3e93049f9e24d43e26bd644c9cacd39fb05060a9caa24b2dab0481e82ec6`. [Crate](https://crates.io/crates/solana-stream-sdk/6.2.0) · [GitHub Release](https://github.com/ValidatorsDAO/solana-stream/releases/tag/v6.2.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51757299104)
 
-- `udp`: the repair of missing shreds takes less than half the instructions of 6.1.0, SHA-256 aside, and two thirds where the processor has no AVX2. It computes the missing shreds directly from the ones that arrived, with Lagrange's formula, where it inverted a matrix for each pattern of losses. The crate no longer depends on `reed-solomon-erasure`, which brought an old `lru` with an advisory. In time, a block whose shreds arrive out of order takes 2.1 ms instead of 2.9 ms on an x86-64 processor with AVX2 and SHA instructions. [Numbers](docs/performance.md#the-repair-itself).
+- `udp`: the repair of missing shreds takes less than half the instructions of 6.1.0, SHA-256 aside, and two thirds on an x86-64 processor without AVX2. It computes the missing shreds directly from the ones that arrived, with Lagrange's formula, where it inverted a matrix for each pattern of losses. The crate no longer depends on `reed-solomon-erasure`, which brought an old `lru` with an advisory. In time, a block whose shreds arrive out of order takes 2.1 ms instead of 2.9 ms on an x86-64 processor with AVX2 and SHA instructions. [Numbers](docs/performance.md#the-repair-itself).
 - The public API is that of 6.1.0, and nothing in your code has to change.
 
 ## TypeScript SDK 4.3.0 - 2026-12-25
