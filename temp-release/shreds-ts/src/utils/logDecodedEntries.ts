@@ -1,89 +1,39 @@
-import { bs58 } from '@validators-dao/solana-stream-sdk'
+import { bs58, type DecodedEntry } from '@validators-dao/solana-stream-sdk'
 
-export function logDecodedEntries(decodedEntries: any) {
-  if (!Array.isArray(decodedEntries)) {
-    console.warn('⚠️ decodedEntries is not an array:', decodedEntries)
-    return
-  }
-
-  decodedEntries.forEach((entry: any, entryIdx: number) => {
+export function logDecodedEntries(entries: DecodedEntry[]) {
+  entries.forEach(({ hash, numHashes, transactions }, entryIdx) => {
     console.log(`\n✅ Entry #${entryIdx + 1}`)
-    console.log(
-      `  - Hash: ${entry.hash ? bs58.encode(Buffer.from(entry.hash)) : 'N/A'}`,
-    )
-    console.log(`  - Num Hashes: ${entry.num_hashes ?? 'N/A'}`)
+    console.log(`  - Hash: ${bs58.encode(hash)}`)
+    console.log(`  - Num Hashes: ${numHashes}`)
 
-    if (!Array.isArray(entry.transactions)) {
-      console.warn('⚠️ transactions is not an array:', entry.transactions)
-      return
-    }
-
-    entry.transactions.forEach((tx: any, txIdx: number) => {
+    transactions.forEach(({ signatures, message }, txIdx) => {
+      const { version, accountKeys, instructions, config } = message
       console.log(`\n📄 Transaction #${txIdx + 1}`)
-
-      if (!tx || !tx.message || !Array.isArray(tx.message)) {
-        console.warn('⚠️ Invalid transaction structure:', tx)
-        return
-      }
-
-      const signaturesBase58 = Array.isArray(tx.signatures)
-        ? tx.signatures
-            .slice(1)
-            .map((sig: number[]) => bs58.encode(Buffer.from(sig)))
-        : []
-
-      console.log(`  - Signatures:`, signaturesBase58)
-
-      const prefix = tx.message[0]
-      const version = typeof prefix === 'number' ? prefix - 0x80 : 'legacy'
-      const message = typeof prefix === 'number' ? tx.message[1] : prefix
+      console.log(
+        '  - Signatures:',
+        signatures.map((signature) => bs58.encode(signature)),
+      )
       console.log(`  - Version: ${version}`)
-      if (version === 1) console.log('  - Transaction config:', message?.config)
+      if (config) console.log('  - Transaction config:', config)
 
-      if (message) {
-        if (Array.isArray(message.accountKeys)) {
-          console.log(`  🔑 Account Keys:`)
-          message.accountKeys.forEach((key: number[], idx: number) => {
-            if (Array.isArray(key)) {
-              console.log(`    [${idx}] ${bs58.encode(Buffer.from(key))}`)
-            } else {
-              console.warn(`    [${idx}] Invalid key format:`, key)
-            }
-          })
-        } else {
-          console.warn(
-            '⚠️ accountKeys is undefined or not an array:',
-            message.accountKeys,
-          )
-        }
+      console.log('  🔑 Account Keys:')
+      accountKeys.forEach((key, idx) => {
+        console.log(`    [${idx}] ${bs58.encode(key)}`)
+      })
 
-        if (Array.isArray(message.instructions)) {
-          console.log(`  ⚙️ Instructions:`)
-          message.instructions.forEach((inst: any, instIdx: number) => {
-            console.log(`    [${instIdx}]`)
-            console.log(
-              `      - Program ID Index: ${inst.programIdIndex ?? 'N/A'}`,
-            )
-            console.log(
-              `      - Accounts: ${Array.isArray(inst.accounts) ? inst.accounts.join(', ') : 'N/A'}`,
-            )
-            console.log(
-              `      - Data: ${inst.data ? bs58.encode(Buffer.from(inst.data)) : 'N/A'}`,
-            )
-          })
-        } else {
-          console.warn(
-            '⚠️ instructions is undefined or not an array:',
-            message.instructions,
-          )
-        }
-
+      console.log('  ⚙️ Instructions:')
+      instructions.forEach(({ programIdIndex, accounts, data }, idx) => {
+        console.log(`    [${idx}]`)
         console.log(
-          `  📌 Recent Blockhash: ${(message.recentBlockhash ?? message.lifetimeSpecifier) ? bs58.encode(Buffer.from(message.recentBlockhash ?? message.lifetimeSpecifier)) : 'N/A'}`,
+          `      - Program: ${bs58.encode(accountKeys[programIdIndex])}`,
         )
-      } else {
-        console.warn('⚠️ transaction message is undefined:', tx.message)
-      }
+        console.log(`      - Accounts: ${accounts.join(', ')}`)
+        console.log(`      - Data: ${bs58.encode(data)}`)
+      })
+
+      console.log(
+        `  📌 Recent Blockhash: ${bs58.encode(message.recentBlockhash)}`,
+      )
     })
   })
 }

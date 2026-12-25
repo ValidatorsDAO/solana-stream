@@ -187,10 +187,10 @@ enough for bindgen (only the `udp` feature needs it).
 starters install the published packages. They used 4.0.0 (published on 2026-11-06) when
 this guide was written. The Rust starters have since moved to 6.2.0 (see
 [migration-v5.md](migration-v5.md) and [migration-v6.md](migration-v6.md)) and the TypeScript
-ones to 4.1.0. CI checks each starter
+ones to 4.4.0. CI checks each starter
 against what it names.
 
-- `geyser-rs`, `geyser-ts`: the same code as `client/geyser-rs` and `client/geyser-ts`.
+- `geyser-rs`, `geyser-ts`, `shreds-ts`: the same code as in `client/`.
 - `shreds-udp-rs`: enables `udp`. On 4.0 it carried the rust-rocksdb
   `[patch.crates-io]` lines; since 5.0 it needs none.
 - `trade-app`: the published SDK, but its own runner. It trades at processed commitment without
