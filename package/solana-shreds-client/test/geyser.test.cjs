@@ -172,8 +172,9 @@ test('nothing arrives after close(), however busy the stream is', async () => {
     }
     write()
   })
-  const connection = await GeyserConnection.connect(endpoint)
   for (let round = 0; round < 200; round += 1) {
+    // Node.js ends a connection on which many streams are cancelled.
+    const connection = await GeyserConnection.connect(endpoint)
     const stream = await connection.subscribe()
     assert.ok(await stream.read())
     // The task fills the next batch now. Close at another moment of that in each round.
