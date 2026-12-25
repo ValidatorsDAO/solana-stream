@@ -2,11 +2,8 @@
 
 ## Unreleased
 
-- Native `@validators-dao/solana-shreds-client` 2.2.0 adds `subscribeEntriesBinary`: like `subscribeEntries`, but the callback gets `{ slot, entries }` with the bytes in a `Uint8Array`, and nothing goes through JSON. `subscribeEntries` is unchanged.
-- Native `@validators-dao/solana-shreds-client` 2.2.0 and the source of the entry decoder are built with napi 3 and `@napi-rs/cli` 3. The functions, their types and what they return are the same. On a system without a binary (Alpine, Windows), the error keeps its code `MODULE_NOT_FOUND` and now names the systems that work. The Linux release binaries of the Shreds client are both built in the manylinux2014 containers.
-- The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.0.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6.0.0, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
+- The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.1.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
 - npm `@validators-dao/solana-stream-sdk` 4.2.0 adds `decodeEntries` and its types (`DecodedEntry`, `DecodedTransaction`, `DecodedMessage`, …). It returns legacy, v0 and v1 transactions in one shape, and `programIdIndex` and `accounts` index `accountKeys` directly. In the output of `decodeSolanaEntries`, the lists of a legacy or v0 message start with their encoded length, so the same index reads the account before the right one. That function is unchanged.
-- Native `@validators-dao/solana-shreds-client` 2.1.0: `subscribeEntries` takes a status callback and options after the entries callback, and returns an object with `close()`. The status callback learns when the stream connects, why it ended or could not be opened, and when the next subscription starts. `reconnect` subscribes again, and `idleTimeoutMs` ends a stream that fell silent. Before, a stream that the server closed ended without a word, and an error only reached stderr. Calls with two arguments work as before, and now also write the end of a stream to stderr.
 - TypeScript SDK 4.2.0: `GeyserClient` has its types in a project with `module: nodenext` (or `node16`). TypeScript found no constructor there with 4.0.0, and no methods with 4.1.0. What runs did not change. You can remove a workaround such as `// @ts-expect-error`, which now reports that there is no error.
 - `shreds-rs` subscribes again when the stream ends, fails, falls silent for 30 s or cannot be opened, and logs why. Before, it stopped receiving and kept running.
 - The Release workflow can publish the native Shreds client, from the tarball that the Native Shreds package workflow built and tested on the same commit. The TypeScript SDK now names the published version of the native client that it depends on.
@@ -23,11 +20,26 @@
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
 
-## Rust SDK 6.1.0
+## Rust SDK 6.1.0 - 2026-12-25
 
-- `udp`: the repair of missing shreds multiplies with the SIMD instructions of the processor, AVX2 or NEON. With AVX2 it takes about a quarter of the instructions it took, SHA-256 aside. The processor is asked when the program runs, so a binary still runs where AVX2 is missing, as fast as before. Shreds that arrive out of order are repaired too, so this is not only about loss. A build that also contains `solana-ledger` had SIMD before, from a feature that crate turns on, and does not get faster. [Numbers](docs/performance.md#the-repair-itself).
+Published from commit `f8a5a6da` using crates.io trusted publishing. The registry archive has SHA-256 `aed73f214b8846d1d08dc5148c74d471638558933f3390724386a7c4b32414d5`. [Crate](https://crates.io/crates/solana-stream-sdk/6.1.0) · [GitHub Release](https://github.com/ValidatorsDAO/solana-stream/releases/tag/v6.1.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51743000237)
+
+- `udp`: the repair of missing shreds multiplies with the SIMD instructions of the processor, AVX2 or NEON. With AVX2 it takes about a quarter of the instructions it took, SHA-256 aside. The processor is asked when the program runs, so a binary still runs where AVX2 is missing, as fast as before. Shreds that arrive out of order are repaired too, so this is not only about loss. A build that also contains `solana-ledger` had SIMD before, from a feature that crate turns on. There the repair takes a little longer on x86-64, and a little less on ARM64. [Numbers](docs/performance.md#the-repair-itself).
 - The public API is that of 6.0.0, and nothing in your code has to change. Inside, the source is now split into files of at most 400 lines, one job each. Log lines of the receiver have a longer target for it, such as `solana_stream_sdk::shreds_udp::run`: a filter on `solana_stream_sdk::shreds_udp` still matches, unless it compares the whole name.
 - docs.rs shows the modules behind the `udp` feature, `shreds_udp` and `shred`.
+
+## Native Shreds client 2.2.0 - 2026-12-25
+
+Published from commit `d06e3c9f` using npm trusted publishing, with a provenance statement. The registry tarball has SHA-256 `1560ddcfc9627aa28ceb851048b5b931218d2d25f4eb6c428c0f652973f5d3ba`. [Package](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.2.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51737859364) · [Build and tests on four platforms](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51735284938)
+
+- `subscribeEntriesBinary` is new: like `subscribeEntries`, but the callback gets `{ slot, entries }` with the bytes in a `Uint8Array`, and nothing goes through JSON. `subscribeEntries` is unchanged.
+- This package and the source of the entry decoder are built with napi 3 and `@napi-rs/cli` 3. The functions, their types and what they return are the same. On a system without a binary (Alpine, Windows), the error keeps its code `MODULE_NOT_FOUND` and now names the systems that work. The Linux release binaries of the Shreds client are both built in the manylinux2014 containers.
+
+## Native Shreds client 2.1.0 - 2026-12-24
+
+Published from commit `332a7634` using npm trusted publishing, with a provenance statement. The registry tarball has SHA-256 `0d6befc43d6f919421b5b30678272ea1fabeb4ea4f85de8c9dde72f7bfd95c09`. [Package](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.1.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51608824415)
+
+- `subscribeEntries` takes a status callback and options after the entries callback, and returns an object with `close()`. The status callback learns when the stream connects, why it ended or could not be opened, and when the next subscription starts. `reconnect` subscribes again, and `idleTimeoutMs` ends a stream that fell silent. Before, a stream that the server closed ended without a word, and an error only reached stderr. Calls with two arguments work as before, and now also write the end of a stream to stderr.
 
 ## Rust SDK 6.0.0 - 2026-12-24
 
