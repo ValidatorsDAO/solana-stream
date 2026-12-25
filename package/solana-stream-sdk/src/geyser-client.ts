@@ -3,6 +3,7 @@ import type {
   ChannelOptions,
   ReconnectOptions,
 } from '@triton-one/yellowstone-grpc'
+import { connectGeyser } from './geyser-connection'
 
 /**
  * The class the upstream package exports by default. With `module: nodenext`, TypeScript takes
@@ -30,18 +31,27 @@ export function geyserChannelOptions(overrides?: ChannelOptions): ChannelOptions
 }
 
 /**
- * Yellowstone client with throughput-oriented HTTP/2 receive windows.
- * The constructor is compatible with the upstream Client, including the
- * optional fourth argument for reconnect configuration.
+ * Yellowstone client with throughput-oriented HTTP/2 receive windows. It is the upstream
+ * `Client`, with the same constructor, methods and streams, on a connection that hands over
+ * every update that has arrived at once. The upstream one asks for each update on its own.
  */
 export class GeyserClient extends UpstreamClient {
+  readonly #options: unknown[]
+
   constructor(
     endpoint: string,
     xToken?: string,
     channelOptions?: ChannelOptions,
     reconnectOptions?: ReconnectOptions,
   ) {
-    super(endpoint, xToken, geyserChannelOptions(channelOptions), reconnectOptions)
+    const channel = geyserChannelOptions(channelOptions)
+    super(endpoint, xToken, channel, reconnectOptions)
+    this.#options = [endpoint, xToken, channel, reconnectOptions]
+  }
+
+  override async connect(): Promise<void> {
+    // The methods of the upstream class pass encoded messages to this private field. The
+    // package pins the upstream version, and the tests compare the two clients.
+    Object.assign(this, { _grpcClient: await connectGeyser(...this.#options) })
   }
 }
-

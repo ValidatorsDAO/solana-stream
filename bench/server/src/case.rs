@@ -38,6 +38,7 @@ pub struct Stream {
     pub times: usize,
     #[serde(default)]
     pub shuffled: bool,
+    pub per_second: Option<u32>,
     pub end: Option<End>,
 }
 

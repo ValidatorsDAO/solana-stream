@@ -1,6 +1,6 @@
 //! The Geyser updates of a slot.
 
-use std::sync::LazyLock;
+use std::{sync::LazyLock, time::SystemTime};
 
 use solana_message::VersionedMessage;
 use solana_stream_sdk::{
@@ -82,7 +82,7 @@ pub fn of_slot(request: &SubscribeRequest, slot: u64, cut_short: bool) -> Vec<Su
         if !filters.is_empty() {
             updates.push(SubscribeUpdate {
                 filters,
-                created_at: None,
+                created_at: Some(SystemTime::now().into()),
                 update_oneof: Some(update()),
             });
         }

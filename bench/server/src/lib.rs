@@ -8,6 +8,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     },
+    time::Duration,
 };
 
 use futures::{stream, FutureExt, Stream, StreamExt, TryStreamExt};
@@ -22,7 +23,10 @@ use solana_stream_sdk::{
         *,
     },
 };
-use tokio::net::TcpListener;
+use tokio::{
+    net::TcpListener,
+    time::{sleep_until, Instant},
+};
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Code, Request, Response, Status, Streaming};
 
@@ -46,14 +50,17 @@ pub async fn play(case: Case, listener: TcpListener) -> Result<(), tonic::transp
         case: Arc::new(case),
         subscriptions: Arc::default(),
     };
+    // Without this, TCP holds small updates back until the client has answered the last ones.
+    let connections = TcpListenerStream::new(listener).and_then(|connection| async {
+        connection.set_nodelay(true)?;
+        Ok(connection)
+    });
     let mut server = tonic::transport::Server::builder();
     let router = match service {
         Service::Geyser => server.add_service(GeyserServer::new(player)),
         Service::Shredstream => server.add_service(ShredstreamProxyServer::new(player)),
     };
-    router
-        .serve_with_incoming(TcpListenerStream::new(listener))
-        .await
+    router.serve_with_incoming(connections).await
 }
 
 /// Prints a line. A reader that closed the pipe does not stop the server.
@@ -78,7 +85,17 @@ impl Player {
             )));
         }
         let stream = self.case.stream(number).clone();
-        let updates = stream::iter(stream.slots(from_slot)?).flat_map(move |slot| {
+        let second = Duration::from_secs(1);
+        let pause = stream.per_second.map(|slots| second / slots);
+        let start = Instant::now();
+        let slots = stream::iter(stream.slots(from_slot)?).zip(stream::iter(0..));
+        let slots = slots.then(move |(slot, number)| async move {
+            if let Some(pause) = pause {
+                sleep_until(start + pause * number).await;
+            }
+            slot
+        });
+        let updates = slots.flat_map(move |slot| {
             let cut_short = stream.cut_short && slot == stream.until;
             stream::iter(messages(slot, cut_short)).map(Ok)
         });

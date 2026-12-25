@@ -40,8 +40,9 @@ Reordered shreds are repaired too: when the last data shred of a set arrives, en
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cargo bench -p solana-stream-bench --bench time`         | Time per block. It needs a machine that does nothing else.                                                                                                                                                     |
 | `cargo bench -p solana-stream-bench --bench instructions` | Instructions for the sample, counted by Valgrind (Linux). Other programs do not change the count, so it can compare two versions on a busy machine. It needs `cargo install gungraun-runner --version 0.20.2`. |
+| `node bench/geyser.mjs [updates a second] [rounds]`       | From a loopback Geyser server to the handler: `GeyserClient` and the official client, with CPU time for each update and the delay. The file says what to build first.                                          |
 
-Without the blocks of `inputs/data/`, `time` takes the sample. Both measure the same work:
+Without the blocks of `inputs/data/`, `time` takes the sample. The two of Rust measure the same work:
 
 - `decode_entries`: from the bytes of a Shreds message to its transactions.
 - `shreds_to_transactions`: from the datagram, after the socket, to the transactions. It checks and keeps each shred, repairs what is missing and decodes the entries. It does not check the leader's signature, and does not include the network.

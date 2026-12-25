@@ -31,6 +31,7 @@ A stream sends one round of updates for each slot, from the `from_slot` of the r
 | `refuse_position` | Every position is refused with `INTERNAL` and the text `from_slot is not supported`, as by a server without replay                                         |
 | `times`           | Every update arrives this many times                                                                                                                       |
 | `shuffled`        | Every group of four slots arrives backwards                                                                                                                |
+| `per_second`      | How many slots a second it sends. When absent, as many as the client takes                                                                                  |
 
 `INTERNAL` alone does not mean a refused position. A Geyser server ends the stream of a client that reads too slowly with the same status and the text `lagged to send an update`, and the position is good then (`geyser-lagged`).
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- npm `@validators-dao/solana-stream-sdk` 4.4.0: `GeyserClient` reads through `GeyserConnection` of the native client 2.3.0, which hands over every update that has arrived at once. Methods, streams, updates, options and errors are those of the upstream client, and a test compares the two. [Numbers](docs/performance.md#geyser-updates-to-your-handler).
 - npm `@validators-dao/solana-stream-sdk` 4.3.0: `subscribeShreds` receives through `subscribeEntriesBinary` of the native client 2.2.0, so the bytes of an update no longer pass through a JSON text. Nothing changes for your code. [Numbers](docs/performance.md#shreds-native-callback).
 - Rust SDK, `udp`: the repair of missing shreds multiplies with the SIMD instructions of the processor, AVX2 or NEON. With AVX2 it takes about a quarter of the instructions it took, SHA-256 aside. The processor is asked when the program runs, so a binary still runs where AVX2 is missing, as fast as before. Shreds that arrive out of order are repaired too, so this is not only about loss. [Numbers](docs/performance.md#the-repair-itself).
 - Native `@validators-dao/solana-shreds-client` 2.2.0 adds `subscribeEntriesBinary`: like `subscribeEntries`, but the callback gets `{ slot, entries }` with the bytes in a `Uint8Array`, and nothing goes through JSON. `subscribeEntries` is unchanged.
