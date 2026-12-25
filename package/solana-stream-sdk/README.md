@@ -32,6 +32,11 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
   <img src="https://storage.slv.dev/PoweredBySolana.svg" alt="Powered By Solana" width="200px" height="95px">
 </a>
 
+## What's New in v4.4.0
+
+- `GeyserClient` takes every update that has arrived at once, where the upstream client asks for each on its own. A busy stream costs about a third of the CPU time, and your handler keeps up with three to four times as many updates ([numbers](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/performance.md#geyser-updates-to-your-handler)). Your code stays the same: the methods, streams, updates, options and errors are those of the upstream client.
+- When a server ends a stream, a slow reader still gets every update that arrived. The upstream client drops the ones it has read ahead, up to 15, and `for await` throws `ERR_STREAM_PREMATURE_CLOSE`.
+
 ## What's New in v4.3.0
 
 - `subscribeShreds` gets the bytes of an update from the native client as they are. In 4.2.0, every byte became a number in a JSON text and was read back, which was most of the work of receiving a large update. Your code stays the same.
@@ -108,7 +113,7 @@ Or with pnpm:
 pnpm add @validators-dao/solana-stream-sdk
 ```
 
-In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.3.0`. Without a version, pnpm 11 takes the newest that is more than 24 hours old, and says nothing about a newer one.
+In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.4.0`. Without a version, pnpm 11 and 12 take the newest that is more than 24 hours old.
 
 ## Usage
 

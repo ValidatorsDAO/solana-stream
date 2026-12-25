@@ -1,7 +1,7 @@
 {
   "name": "@validators-dao/solana-stream-sdk",
   "description": "Solana Stream SDK by Validators DAO",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -28,7 +28,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/geyser-v1.test.cjs test/grpc-throughput-defaults.test.cjs test/alpenglow.test.cjs test/block-marker.test.cjs",
+    "test": "node --test test/geyser-client.test.cjs test/geyser-handlers.test.cjs test/geyser-v1.test.cjs test/grpc-throughput-defaults.test.cjs test/alpenglow.test.cjs test/block-marker.test.cjs",
     "test:packed": "node --test test/packed-install.test.cjs",
     "build": "tsup",
     "format": "prettier --write ."
@@ -36,7 +36,7 @@
   "dependencies": {
     "@triton-one/yellowstone-grpc": "10.1.0",
     "@validators-dao/solana-entry-decoder": "workspace:*",
-    "@validators-dao/solana-shreds-client": "2.2.0",
+    "@validators-dao/solana-shreds-client": "2.3.0",
     "bs58": "6.0.0"
   },
   "devDependencies": {

@@ -98,6 +98,27 @@ A candidate ARM64 addon built on macOS 26 also loaded on macOS 27.2 with Node 24
 
 AMD Ryzen 9 5950X, Node.js 24.24.0. The machine did other work at the same time (load about 110 on 32 threads), so read the ratio of the CPU times, and not the times. The p50 depends on that load. The buffers wait for the garbage collector: the peak was 148,824 KiB after 60,000 messages. Reproduce with `node bench/stream.cjs <addon> 30614 2048 8 binary`, and without `binary`.
 
+### Geyser updates to your handler
+
+`GeyserClient` of the TypeScript SDK 4.4.0 takes every update that has arrived at once. The official client, `@triton-one/yellowstone-grpc` 10.1.0, asks its native part for each update on its own. Both run the same Rust client underneath, and both had the same receive windows here. The handler reads the slot and the index of each transaction and checks that none is missing.
+
+| Median of the rounds | Official client | `GeyserClient` 4.4.0 | Rounds |
+| --- | ---: | ---: | ---: |
+| Updates a second, as fast as the client takes them | 9,449 | 39,087 | 5 |
+| CPU time of the process for each of them | 90.3 µs | 30.4 µs | 5 |
+| The same with `subscribeWithReconnect`, updates a second | 9,275 | 32,274 | 5 |
+| The same with `for await`, updates a second | 12,473 | 69,754 | 5 |
+| Of 20,000 updates a second, taken | 10,813 | 20,014 | 5 |
+| At 3,000 updates a second: from the server to the handler, mean | 0.64 ms | 0.47 ms | 10 |
+| At 1,000 updates a second, mean | 0.55 ms | 0.45 ms | 10 |
+| At 300 updates a second, mean | 1.25 ms | 1.29 ms | 5 |
+
+The two clients ran in turn, each in a process of its own, against a server on the same machine that sends transactions of a mainnet block: AMD Ryzen 9 5950X, Node.js 24.24.0. The machine did other work at the same time (load 21 to 77 on 32 threads), so read the ratios and not the times: a quiet machine takes more updates with either client. As fast as it could, `GeyserClient` took 3.1 to 4.1 times as many updates in each round, for 2.9 to 3.6 times less CPU time, and with `for await` 2.9 to 7.6 times as many. The official client kept up with 20,000 updates a second in two of the five rounds. At 3,000 a second and below, the delays are about the same: only the three updates of a slot arrive together. An update from a remote server has the network on top.
+
+`GeyserClient` hands over one update after the other, each in a turn of the event loop, like the official client. What a handler awaits without I/O or a timer is done before the next update, and timers and I/O run in between. That costs a part of what the batches save.
+
+Run it with `node bench/geyser.mjs [updates a second] [rounds]`. The file says what to build first. The [Geyser client comparison](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/geyser-bench.yml) workflow does the same on a GitHub runner.
+
 ### Geyser handler queue
 
 The TypeScript Geyser starter used a bounded waiting queue but started asynchronous handlers without waiting for them. A slow handler could accumulate a promise for every accepted update, and a replay could reach user code while an earlier bank invalidation was pending. The starter now processes returned promises in arrival order, keeps the synchronous drain path, and stops if the control-event reserve is exhausted.

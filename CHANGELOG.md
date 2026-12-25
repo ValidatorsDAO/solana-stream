@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- npm `@validators-dao/solana-stream-sdk` 4.4.0: `GeyserClient` reads through `GeyserConnection` of the native client 2.3.0, which hands over every update that has arrived at once. Methods, streams, updates, options and errors are those of the upstream client, and a test compares the two. One thing is better: when the server ends a stream, a slow reader still gets every update that arrived, where the upstream client drops up to 15. [Numbers](docs/performance.md#geyser-updates-to-your-handler).
 - Native `@validators-dao/solana-shreds-client` 2.3.0 adds `GeyserConnection`, which reads Yellowstone gRPC streams in batches: one read takes every update that has arrived, where the official Node.js client crosses between Rust and JavaScript once for each. It takes the options of the official client and uses the same Rust client underneath. The Shreds functions are unchanged.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.2.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
 - `client/shreds-ts` subscribes again when the stream ends, cannot be opened or falls silent, and logs why. Its commented example of decoding uses `decodeEntries`. It stopped receiving without a word before.
