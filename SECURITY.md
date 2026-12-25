@@ -59,7 +59,7 @@ now resolves the patched 1.1.33. The normal UDP graph excludes RocksDB.
 
 Two additional lockfile warnings warrant keeping their dependency paths visible:
 
-- `reed-solomon-erasure` 6.0.0, used by UDP recovery, requires `lru` 0.7.x. The patched LRU version is 0.18.2 or newer. The codec uses `get` and `put` with `Vec<usize>` keys. The reported failure requires a key destructor that panics during `pop`. Reassess when the codec changes its cache. [LRU advisory](https://rustsec.org/advisories/RUSTSEC-2026-0253.html)
+- `lru` 0.7.8 is required by `reed-solomon-erasure` 6.0.0, which `solana-ledger` brings into the tests. The SDK depends on neither, and they are absent from the standalone UDP consumer's normal/build graph. The patched version is 0.18.2 or newer. [LRU advisory](https://rustsec.org/advisories/RUSTSEC-2026-0253.html)
 - Legacy `memmap2` 0.5.10 is a dependency of validator-side genesis tooling. It is absent from the standalone UDP consumer's normal/build graph. The patched 0.9.x line is outside the legacy parent's requirement. [memmap2 advisory](https://rustsec.org/advisories/RUSTSEC-2026-0186.html)
 
 ## What the repository checks

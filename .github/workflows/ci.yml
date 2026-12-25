@@ -42,14 +42,24 @@ jobs:
         run: bash scripts/check-oss-hygiene.sh
       - name: No source file over 400 lines
         run: bash scripts/check-file-length.sh
-      # pnpm adds to this list by itself when someone installs a version of today.
-      - name: Only our own packages skip the 24 hours of pnpm
+      # pnpm adds to this list by itself when someone installs a version of today. Another
+      # setting could turn the 24 hours off, so a new one has to be named here as well.
+      - name: Only two packages of ours skip the 24 hours of pnpm
+        shell: python
         run: |
-          skipped=$(sed -n '/^minimumReleaseAgeExclude:/,/^$/{/^  - /p;}' pnpm-workspace.yaml)
-          echo "$skipped"
-          ours="^  - '@validators-dao/solana-(entry-decoder|shreds-client|stream-sdk)'$"
-          [[ $(grep -cE "$ours" <<< "$skipped") == 3 && $(wc -l <<< "$skipped") -eq 3 ]]
-          ! grep '^minimumReleaseAge:' pnpm-workspace.yaml
+          import yaml
+          settings = yaml.safe_load(open("pnpm-workspace.yaml"))
+          assert settings["minimumReleaseAgeExclude"] == [
+              "@validators-dao/solana-shreds-client",
+              "@validators-dao/solana-stream-sdk",
+          ]
+          assert set(settings) == {
+              "allowBuilds",
+              "ignoredBuiltDependencies",
+              "linkWorkspacePackages",
+              "minimumReleaseAgeExclude",
+              "packages",
+          }
       - name: Hygiene gate self-test
         run: bash scripts/tests/check-oss-hygiene.test.sh
       - name: udp dependency gate self-test
@@ -193,12 +203,12 @@ jobs:
           cargo test -p solana-stream-bench --bench time --locked
           cargo test -p solana-stream-bench --bench instructions --no-run --locked
       # solana-ledger turns on features of shared crates, and the benchmarks would measure an
-      # SDK that its users do not have. This feature tells that it got in.
-      - name: The benchmarks are built without solana-ledger's features
+      # SDK that its users do not have.
+      - name: The benchmarks are built without solana-ledger
         run: |
-          features=$(cargo tree -p solana-stream-bench -e features -i reed-solomon-erasure --locked)
-          echo "$features"
-          [[ "$features" == reed-solomon-erasure* && "$features" != *simd-accel* ]]
+          tree=$(cargo tree -p solana-stream-bench --prefix none --locked)
+          [[ "$tree" == solana-stream-bench* ]]
+          ! grep '^solana-ledger ' <<< "$tree"
       # The SDK's udp tests (the shred decoder against solana-ledger) on their own: in the
       # workspace run they depend on a client enabling `udp`.
       - name: SDK tests with the udp feature
