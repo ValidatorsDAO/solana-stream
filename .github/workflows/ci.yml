@@ -59,6 +59,17 @@ jobs:
         with:
           command: check
           arguments: --locked
+      # The native npm packages have their own lockfiles, because they are outside the workspace.
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check
+          arguments: --locked
+          manifest-path: package/solana-shreds-client/Cargo.toml
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check
+          arguments: --locked
+          manifest-path: package/solana-entry-decoder/Cargo.toml
 
   npm-audit:
     name: pnpm audit
