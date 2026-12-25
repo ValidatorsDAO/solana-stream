@@ -335,6 +335,3 @@ pub fn compare(bytes: &[u8], leader: &Pubkey, other: &Pubkey, what: &dyn Fn() ->
     );
     tally
 }
-
-// ---------------------------------------------------------------------------------------
-// Shreds made by Agave's Shredder.
