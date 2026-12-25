@@ -120,8 +120,8 @@ importers:
         specifier: workspace:*
         version: link:../solana-entry-decoder
       '@validators-dao/solana-shreds-client':
-        specifier: 2.2.0
-        version: 2.2.0
+        specifier: 2.3.0
+        version: 2.3.0
       bs58:
         specifier: 6.0.0
         version: 6.0.0
@@ -1820,8 +1820,8 @@ packages:
   '@types/node@24.13.2':
     resolution: {integrity: sha512-fRa09kZTgu8o71KFcDjUFuc7F+dEbZYZmkI0mg5YBTRs0yMKjYHsq/c0urDKeDb+D5qVgXOdFcuu+DZPKOITwA==}
 
-  '@validators-dao/solana-shreds-client@2.2.0':
-    resolution: {integrity: sha512-iovqS5I+rjge43XdPZ8HsXjvSfwc1fyTBJCISoeRbMdoLujKXU+0Ef8lNckUePSUkLddKmmmLThmiQwXWWlp2Q==}
+  '@validators-dao/solana-shreds-client@2.3.0':
+    resolution: {integrity: sha512-ZAhZx/ofbeCu4xVXKVEr1wYffAc0CXBbabKALDCwlYD0J5qkFtYNOc0qxpm56e2DfhRs5aLRI3/a34HRWrL+ug==}
     engines: {node: '>=22', npm: please_use_pnpm_instead, pnpm: '>=10'}
 
   acorn@8.15.0:
@@ -3664,7 +3664,7 @@ snapshots:
     dependencies:
       undici-types: 7.18.2
 
-  '@validators-dao/solana-shreds-client@2.2.0': {}
+  '@validators-dao/solana-shreds-client@2.3.0': {}
 
   acorn@8.15.0: {}
 
