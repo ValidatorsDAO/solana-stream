@@ -69,7 +69,8 @@ Two additional lockfile warnings warrant keeping their dependency paths visible:
   references and key material (CI, every pull request).
 - `cargo deny check` (`deny.toml`) and `pnpm audit` check dependencies for advisories,
   licenses and sources (CI, every pull request). `cargo deny` reads the lockfile of the
-  workspace and those of the two native npm packages, which are built with `--locked`. `deny.toml` lists each accepted
+  workspace and those of the two native npm packages, which are built with `--locked`. The
+  native packages have rules without exceptions (`package/deny.toml`). `deny.toml` lists each accepted
   advisory with its reason.
 - The SDK, the sample clients in `client/` and the TypeScript templates in
   `temp-release/` keep credentials out of logs: endpoints and RPC errors are logged
