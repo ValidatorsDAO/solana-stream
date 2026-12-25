@@ -20,8 +20,13 @@ interface NativeStream {
   close(): void
 }
 
-/** How long updates follow each other before timers and I/O get their turn, in ms. */
-const TURN = 1
+/**
+ * Waits for a turn of the event loop. Each update of the upstream client comes from another
+ * thread and takes one, and handlers, timers and I/O count on that. The tick is for a handler
+ * that awaits setImmediate() itself: it asks for its turn first, and gets it first.
+ */
+const afterHandlers = () =>
+  new Promise<void>((resolve) => process.nextTick(setImmediate, resolve))
 
 /**
  * Gives the stream classes of the upstream package what they read from their own native
@@ -30,7 +35,6 @@ const TURN = 1
 class Updates<Item> {
   private batch: Buffer = Buffer.alloc(0)
   private at = 0
-  private turn = 0
   private disconnected?: Omit<Disconnected, 'type'>
 
   constructor(
@@ -38,27 +42,17 @@ class Updates<Item> {
     private readonly item: (update: Buffer) => Item,
   ) {}
 
-  read(): Promise<Item | Disconnected | null> {
-    const next = this.next()
-    if (!next) return this.nextBatch()
-    // Each update of the upstream client comes from another thread, so what the handler of the
-    // last one awaits is done before. A resolved promise would overtake it.
-    return new Promise((resolve) => {
-      if (performance.now() - this.turn < TURN) {
-        process.nextTick(resolve, next)
-        return
-      }
-      setImmediate(() => {
-        this.turn = performance.now()
-        resolve(next)
-      })
-    })
+  async read(): Promise<Item | Disconnected | null> {
+    try {
+      return this.next() ?? (await this.nextBatch())
+    } finally {
+      await afterHandlers()
+    }
   }
 
   private async nextBatch(): Promise<Item | Disconnected | null> {
     const batch = await this.stream.read()
     if (!batch) return null
-    this.turn = performance.now()
     const { buffer, byteOffset, byteLength } = batch.updates
     this.batch = Buffer.from(buffer, byteOffset, byteLength)
     this.at = 0
