@@ -44,15 +44,15 @@ This experiment isolates queueing behind one recovery on loopback. A first-obser
 
 ### The repair itself
 
-The codec multiplied one byte at a time. It now uses the SIMD instructions of the processor: AVX2 where the processor has it, NEON on ARM64, and the same table lookups as before everywhere else.
+Any 32 shards of a set give the other 32: at each byte, the 64 are the values of one polynomial. Each missing shard is a sum of the 32 that arrived, multiplied by factors. Until 6.0.0 the codec multiplied one byte at a time. 6.1.0 uses the SIMD instructions of the processor, AVX2 where it has them and NEON on ARM64. After 6.1.0 the factors come from Lagrange's formula, where a matrix was inverted before, and four sums are made at once.
 
-| Instructions for 64 mainnet transactions, SHA-256 left out | Before | With AVX2 | Without AVX2 |
-| --- | ---: | ---: | ---: |
-| Shreds in order | 991,560 | 994,842 | 991,191 |
-| Reordered | 19,061,013 | 4,960,690 | 19,183,308 |
-| Reordered, one in five missing | 19,044,513 | 4,928,416 | 19,168,314 |
+| Instructions for 64 mainnet transactions, SHA-256 left out | 6.0.0 | 6.1.0 | After 6.1.0 | The same without AVX2 |
+| --- | ---: | ---: | ---: | ---: |
+| Shreds in order | 991,560 | 994,842 | 994,357 | 990,085 |
+| Reordered | 19,061,013 | 4,960,690 | 2,275,350 | 13,117,562 |
+| Reordered, one in five missing | 19,044,513 | 4,928,416 | 2,170,246 | 13,027,758 |
 
-Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. For the last column, the question for AVX2 in `shred/field.rs` was answered with no. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same in every column. These are instructions, not time, and NEON was not counted. [Input, deliveries and how to run it](../bench/README.md)
+Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. For the last column, the question for AVX2 in `shred/codec/sum.rs` was answered with no. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same in every column. These are instructions, not time, and NEON was not counted. [Input, deliveries and how to run it](../bench/README.md)
 
 ### Transaction watcher
 
@@ -111,7 +111,7 @@ Receive-window tuning does not override server limits, prevent UDP packet loss, 
 | Yellowstone transport | Retain separate 16 MiB connection and stream windows and existing caller overrides. A larger receive window or compression would need a same-provider comparison under the target RTT and stream mix. |
 | Reconnect and replay | A replay may resend transactions. The TypeScript starter awaits asynchronous invalidations in stream order. Applications own idempotency, fork rollback and the handling of data dropped under sustained overload. |
 | Entry decoding at the JS boundary | The native decoder borrows its input Buffer and returns the existing JSON shape, including decimal-string v1 priority fees. Synchronous decoding and JS object creation still cost event-loop time. A new binary or worker API needs its own ownership and cancellation contract. |
-| Rust code generation | Keep portable release settings and existing library implementations. The one exception is the multiplication in the repair of shreds, which asks the processor for AVX2 when it runs and needs `unsafe` for the SIMD loads and stores. No processor is required to have it. |
+| Rust code generation | Keep portable release settings and existing library implementations. The one exception is the erasure code in the repair of shreds, which is the SDK's own. It asks the processor for AVX2 when it runs and needs `unsafe` for the SIMD loads and stores. No processor is required to have it. |
 
 ## Rust UDP dependencies in v5
 

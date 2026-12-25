@@ -141,6 +141,7 @@ When present, a v1 message's `config.priorityFee` is a decimal string, including
 `"0"`. This preserves all 64-bit lamport values without JavaScript number
 rounding. Use `BigInt` for exact arithmetic; an unspecified priority fee remains
 `null` in the native decoder's JSON, distinct from an explicit `"0"`.
+From SDK 4.2, `decodeEntries` returns the fee as a `bigint`.
 
 The Geyser dependencies also move to Rust client 13.5/protobuf 12.7 and Node.js
 client 7.0.1. These preserve the optional v1 transaction configuration, including
