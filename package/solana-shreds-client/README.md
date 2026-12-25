@@ -165,6 +165,11 @@ All contributors must adhere to our [Contributor Covenant](https://github.com/Va
 
 ## Preparing a release tarball
 
+The addon is built from the `Cargo.lock` in this folder, with `--locked`, and CI checks what is
+in it with `cargo deny`. It started as a copy of the lockfile of the workspace. To move a
+dependency, run `cargo update -p <crate>` here and commit the lockfile. A change of the version or
+the dependencies of `crate/solana-stream-sdk` needs `cargo update -p solana-stream-sdk` here too.
+
 Run the **Native Shreds package** workflow manually on the candidate commit.
 Each Linux and macOS runner builds and loads its own packed addon on Node 24.
 Linux release binaries target glibc 2.17: the workflow builds them in the

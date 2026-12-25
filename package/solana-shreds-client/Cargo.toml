@@ -5,6 +5,9 @@ description = "Solana Shreds Client for Scale."
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
 edition = "2021"
+license = "Apache-2.0"
+# It goes to npm, not to crates.io.
+publish = false
 
 [lib]
 crate-type = ["cdylib"]
