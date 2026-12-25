@@ -277,6 +277,3 @@ pub fn batches() -> &'static [Batch] {
     static BATCHES: OnceLock<Vec<Batch>> = OnceLock::new();
     BATCHES.get_or_init(make_batches)
 }
-
-// ---------------------------------------------------------------------------------------
-// Tests.

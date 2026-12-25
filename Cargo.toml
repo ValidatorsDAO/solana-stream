@@ -20,7 +20,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "6.0.0"
+version = "6.1.0"
 description = ""
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
