@@ -44,7 +44,7 @@ pnpm -F geyser-ts dev
 
 The example includes reconnect handling, stream resumption, bounded processing, and transaction/account handlers. [Configuration and application hooks](client/geyser-ts/README.md).
 
-For an existing TypeScript project, install the published library with `pnpm add @validators-dao/solana-stream-sdk@4.3.0`. Name the version: without one, pnpm 11 takes the newest that is more than 24 hours old, and says nothing about a newer one. See the [package API and examples](package/solana-stream-sdk/README.md).
+For an existing TypeScript project, install the published library with `pnpm add @validators-dao/solana-stream-sdk@4.4.0`. Name the version: without one, pnpm 11 and 12 take the newest that is more than 24 hours old. See the [package API and examples](package/solana-stream-sdk/README.md).
 
 ### 2. Rust: run the Shreds gRPC client
 
@@ -89,8 +89,8 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 | Package | Published version (as of 2026-12-25) | Notes |
 | --- | --- | --- |
 | [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/6.2.0) (Rust) | **6.2.0** | Repairs UDP shreds with SIMD instructions and without inverting a matrix. Agave 4.5.2 crates, with `solana-transaction` and `solana-message` 6. [v6 migration](docs/migration-v6.md) · [UDP guide](docs/udp-shreds.md) |
-| [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.3.0** | `subscribeShreds` reports, reconnects and closes. It and `decodeEntries` work on the bytes, without JSON. [Changes](CHANGELOG.md#typescript-sdk-430---2026-12-25) |
-| [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.2.0) (Node native) | **2.2.0** | Shreds gRPC entries as bytes or as JSON, with a status callback, reconnecting and `close()`. The TypeScript SDK 4.3.0 installs it. Includes native binaries for Linux and macOS on x64 and ARM64. |
+| [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.4.0** | `GeyserClient` takes every update that has arrived at once, and keeps up with three to four times as many. [Changes](CHANGELOG.md#typescript-sdk-440---2026-12-25) |
+| [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.3.0) (Node native) | **2.3.0** | Shreds gRPC entries as bytes or as JSON, with a status callback, reconnecting and `close()`. Geyser updates in batches. The TypeScript SDK 4.4.0 installs it. Includes native binaries for Linux and macOS on x64 and ARM64. |
 
 The packages follow independent version lines. Check the package-registry badges above for newer releases. Rust SDK 6 requires Rust **1.99.1+**. TypeScript requires Node.js **22+**.
 
