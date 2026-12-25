@@ -42,6 +42,14 @@ jobs:
         run: bash scripts/check-oss-hygiene.sh
       - name: No source file over 400 lines
         run: bash scripts/check-file-length.sh
+      # pnpm adds to this list by itself when someone installs a version of today.
+      - name: Only our own packages skip the 24 hours of pnpm
+        run: |
+          skipped=$(sed -n '/^minimumReleaseAgeExclude:/,/^$/{/^  - /p;}' pnpm-workspace.yaml)
+          echo "$skipped"
+          ours="^  - '@validators-dao/solana-(entry-decoder|shreds-client|stream-sdk)'$"
+          [[ $(grep -cE "$ours" <<< "$skipped") == 3 && $(wc -l <<< "$skipped") -eq 3 ]]
+          ! grep '^minimumReleaseAge:' pnpm-workspace.yaml
       - name: Hygiene gate self-test
         run: bash scripts/tests/check-oss-hygiene.test.sh
       - name: udp dependency gate self-test
