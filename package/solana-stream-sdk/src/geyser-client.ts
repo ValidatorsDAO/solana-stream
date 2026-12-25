@@ -13,6 +13,7 @@ type UpstreamClient = typeof Client extends { default: infer Class }
   ? Class
   : typeof Client
 const UpstreamClient = Client as unknown as UpstreamClient
+type Upstream = InstanceType<UpstreamClient>
 
 // A fixed 16 MiB window on BOTH levels avoids a client-side HTTP/2
 // throughput ceiling on high-volume streams. Adaptive mode ignores the fixed
@@ -28,6 +29,19 @@ export const DEFAULT_GEYSER_CHANNEL_OPTIONS: Readonly<ChannelOptions> = {
 /** Return independent channel options. Overrides win; the caller's object is not mutated. */
 export function geyserChannelOptions(overrides?: ChannelOptions): ChannelOptions {
   return { ...DEFAULT_GEYSER_CHANNEL_OPTIONS, ...overrides }
+}
+
+/**
+ * When the server ends a stream, the upstream stream destroys itself, together with the updates
+ * that the application has not taken yet: up to 16, which it reads ahead. With one read ahead,
+ * the end comes after the last update. The updates themselves wait in the batch.
+ */
+const readOneAhead = <Stream extends object>(stream: Stream): Stream => {
+  const { _readableState } = stream as unknown as {
+    _readableState: { highWaterMark: number }
+  }
+  _readableState.highWaterMark = 1
+  return stream
 }
 
 /**
@@ -56,5 +70,21 @@ export class GeyserClient extends UpstreamClient {
       ...[_channelOptions, _reconnectOptions],
     )
     Object.assign(this, { _grpcClient: native })
+  }
+
+  override async subscribe(
+    ...request: Parameters<Upstream['subscribe']>
+  ): ReturnType<Upstream['subscribe']> {
+    return readOneAhead(await super.subscribe(...request))
+  }
+
+  override async subscribeWithReconnect(
+    ...request: Parameters<Upstream['subscribeWithReconnect']>
+  ): ReturnType<Upstream['subscribeWithReconnect']> {
+    return readOneAhead(await super.subscribeWithReconnect(...request))
+  }
+
+  override async subscribeDeshred(): ReturnType<Upstream['subscribeDeshred']> {
+    return readOneAhead(await super.subscribeDeshred())
   }
 }

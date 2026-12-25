@@ -152,20 +152,18 @@ test('a stream has the same updates, then the same end', async () => {
   assert.match(failed.at(-1).cause.message, /too many streams/)
 })
 
-test('a stream can be read with pauses and with for await, and ends early', async () => {
+test('a stream can be read with for await, and ends early', async () => {
   const sent = updates()
   const answer = (call) => {
     call.send(...sent)
     call.end()
   }
-  const slow = await both(answer, async (client) => {
+  const whole = await both(answer, async (client) => {
     const seen = []
-    for await (const update of await client.subscribe()) {
-      if (seen.push(update) % 100 === 0) await new Promise(setImmediate)
-    }
+    for await (const update of await client.subscribe()) seen.push(update)
     return seen
   })
-  assert.equal(slow.length, sent.length)
+  assert.equal(whole.length, sent.length)
   await both(answer, async (client) => {
     const stream = await client.subscribe()
     for await (const update of stream) {
@@ -209,6 +207,29 @@ test('what a handler awaits is done before the next update', async () => {
   })
   assert.equal(total, 1000)
   assert.equal(seen.length, 1000)
+})
+
+test('a slow reader gets every update before the end or the error', async () => {
+  // The upstream client drops up to 15 updates here, and throws even after a clean end.
+  const [, GeyserClient] = clients
+  for (const code of [0, 8]) {
+    const endpoint = await serve((call) => {
+      slots(100)(call)
+      call.end(code, 'too many')
+    })
+    const client = new GeyserClient(endpoint)
+    await client.connect()
+    let seen = 0
+    const read = async () => {
+      for await (const { slot } of await client.subscribe()) {
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        assert.equal(slot.slot, String((seen += 1)))
+      }
+    }
+    if (code === 0) await read()
+    else await assert.rejects(read(), /subscribe stream receive failed/)
+    assert.equal(seen, 100)
+  }
 })
 
 test('timers run while a slow handler works through many updates', async () => {
