@@ -133,7 +133,7 @@ You can find comprehensive usage examples [here](https://github.com/ValidatorsDA
 
 ### Geyser streams
 
-From 2.3.0. `GeyserConnection` is what a later TypeScript SDK reads Yellowstone gRPC with. In an application, use `GeyserClient` of the SDK.
+From 2.3.0. `GeyserConnection` is what the TypeScript SDK reads Yellowstone gRPC with, from 4.4.0 on. In an application, use `GeyserClient` of the SDK.
 
 A `read()` returns every update that has arrived since the last one, up to about 64 KiB, and does not wait for more. The official Node.js client goes from JavaScript to Rust and back for each update. For transactions, that takes many times longer than decoding them.
 
