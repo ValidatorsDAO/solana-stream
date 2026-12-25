@@ -32,6 +32,10 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
   <img src="https://storage.slv.dev/PoweredBySolana.svg" alt="Powered By Solana" width="200px" height="95px">
 </a>
 
+## What's New in v4.3.0
+
+- `subscribeShreds` gets the bytes of an update from the native client as they are. In 4.2.0, every byte became a number in a JSON text and was read back, which was most of the work of receiving a large update. Your code stays the same.
+
 ## What's New in v4.2.0
 
 - `decodeEntries` decodes the `entries` bytes of a Shreds update into typed objects with one shape for legacy, v0 and v1 transactions. In what `decodeSolanaEntries` returns, `accountKeys` of a legacy or v0 message starts with its length, so `accountKeys[programIdIndex]` is the wrong account. `decodeSolanaEntries` is unchanged; move to `decodeEntries` ([below](#decoding-entries)).
@@ -104,7 +108,7 @@ Or with pnpm:
 pnpm add @validators-dao/solana-stream-sdk
 ```
 
-In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.2.0`. Without a version, pnpm 11 takes the newest that is more than 24 hours old, and says nothing about a newer one.
+In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.3.0`. Without a version, pnpm 11 takes the newest that is more than 24 hours old, and says nothing about a newer one.
 
 ## Usage
 

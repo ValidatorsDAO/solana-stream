@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod geyser;
 mod request;
 
 /// Shreds never pause for long, so a longer silence means that the connection is gone.
@@ -83,6 +84,7 @@ pub struct ShredsUpdate {
 /// Bytes that JavaScript gets as a `Uint8Array` in memory of its own. napi's `Uint8Array`
 /// lends the memory of Rust instead. A worker thread that ends with messages in the queue
 /// cannot take a loan any more, and napi 3.18 then never frees them.
+#[derive(Default)]
 pub struct Bytes(Vec<u8>);
 
 impl TypeName for Bytes {

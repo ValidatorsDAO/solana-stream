@@ -185,7 +185,7 @@ enough for bindgen (only the `udp` feature needs it).
 
 `slv bot init` copies `temp-release/<template>/` from the `main` branch, and those
 starters install the published packages. They used 4.0.0 (published on 2026-11-06) when
-this guide was written. The Rust starters have since moved to 6.1.0 (see
+this guide was written. The Rust starters have since moved to 6.2.0 (see
 [migration-v5.md](migration-v5.md) and [migration-v6.md](migration-v6.md)) and the TypeScript
 ones to 4.1.0. CI checks each starter
 against what it names.

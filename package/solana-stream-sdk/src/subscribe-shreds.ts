@@ -91,12 +91,9 @@ export const subscribeShreds = (
     idleTimeoutMs,
   }: SubscribeShredsOptions,
 ): ShredsSubscription =>
-  new ShredsClient(endpoint).subscribeEntries(
+  new ShredsClient(endpoint).subscribeEntriesBinary(
     JSON.stringify(request),
-    (_error: null, json: string) => {
-      const { slot, entries } = JSON.parse(json)
-      onEntries({ slot, entries: Uint8Array.from(entries) })
-    },
+    (_error: null, update: ShredsUpdate) => onEntries(update),
     onStatus,
     { reconnect, idleTimeoutMs },
   )

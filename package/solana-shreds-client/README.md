@@ -131,6 +131,21 @@ const stream = new ShredsClient(endpoint).subscribeEntriesBinary(
 
 You can find comprehensive usage examples [here](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-ts).
 
+### Geyser streams
+
+From 2.3.0. `GeyserConnection` is what a later TypeScript SDK reads Yellowstone gRPC with. In an application, use `GeyserClient` of the SDK.
+
+A `read()` returns every update that has arrived since the last one, up to about 64 KiB, and does not wait for more. The official Node.js client goes from JavaScript to Rust and back for each update. For transactions, that takes many times longer than decoding them.
+
+```typescript
+const connection = await GeyserConnection.connect(endpoint, token)
+const stream = await connection.subscribe(request) // an encoded SubscribeRequest
+
+for (let batch; (batch = await stream.read()); ) {
+  // batch.updates has encoded updates, each with its length in front (u32, little-endian).
+}
+```
+
 ## Building for local development
 
 From the repository root, install the workspace packages and build for the
@@ -164,6 +179,11 @@ Apache-2.0 License. Refer to the [license document](https://www.apache.org/licen
 All contributors must adhere to our [Contributor Covenant](https://github.com/ValidatorsDAO/solana-stream/blob/main/CODE_OF_CONDUCT.md).
 
 ## Preparing a release tarball
+
+The addon is built from the `Cargo.lock` in this folder, with `--locked`, and CI checks what is
+in it with `cargo deny`. It started as a copy of the lockfile of the workspace. To move a
+dependency, run `cargo update -p <crate>` here and commit the lockfile. A change of the version or
+the dependencies of `crate/solana-stream-sdk` needs `cargo update -p solana-stream-sdk` here too.
 
 Run the **Native Shreds package** workflow manually on the candidate commit.
 Each Linux and macOS runner builds and loads its own packed addon on Node 24.

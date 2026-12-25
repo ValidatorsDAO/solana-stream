@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.1.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
+- Native `@validators-dao/solana-shreds-client` 2.3.0 adds `GeyserConnection`, which reads Yellowstone gRPC streams in batches: one read takes every update that has arrived, where the official Node.js client crosses between Rust and JavaScript once for each. It takes the options of the official client and uses the same Rust client underneath. The Shreds functions are unchanged.
+- The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.2.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
 - `client/shreds-ts` subscribes again when the stream ends, cannot be opened or falls silent, and logs why. Its commented example of decoding uses `decodeEntries`. It stopped receiving without a word before.
 - `shreds-rs` subscribes again when the stream ends, fails, falls silent for 30 s or cannot be opened, and logs why. Before, it stopped receiving and kept running.
 - The Release workflow can publish the native Shreds client, from the tarball that the Native Shreds package workflow built and tested on the same commit. The TypeScript SDK now names the published version of the native client that it depends on.
@@ -11,6 +12,7 @@
 - The same starters subscribe again after 30 s without any message, the server's 10 s pings included. A connection that stopped delivering without an error went unnoticed. When banks were still arriving, the handler gets a `Disconnected` event that lists them. For 2 minutes after a silence, counted from the first answer of the server, `RESOURCE_EXHAUSTED` does not stop the runner: a limit on streams can still count the old connection. `geyser-ts` takes `idleTimeoutMs`.
 - `geyser-ts` and `geyser-rs` resume from the slot the stream named when it dropped. With filters that match rarely, the last update can be older than the server's window even after a short cut. Before the first update, they resume from the slot the server reports when the stream starts (`GetSlot`); without one, the handler is told that updates may be missing. In `geyser-ts`, a `fromSlot` in your request now applies to the first subscription only; later ones continue where the stream stopped.
 - In `geyser-rs`, the channel to the receiver carries the starter's own `StreamEvent` instead of `GeyserReconnectEvent`, `run_geyser_stream` keeps track of its position itself (it no longer takes `tracked_slot`), and updates may be up to 64 MiB instead of 4 MiB. In `trade-app`, the reconnect delay starts over after a stream that made progress; it kept growing, up to a minute and more.
+- The two native npm packages are built from a `Cargo.lock` in the repository, with `--locked`, and `cargo deny` checks it. Each build used to choose the newest versions that fit, which nothing had checked: 101 versions in the lockfile of the Shreds client 2.2.0 are not in the one of the workspace. It is 13 now.
 - The npm part of the Release workflow builds, tests and packs in a job without a publishing identity. A second job publishes that tarball after the `release` environment's approval. Its dry run no longer waits for the approval.
 - Updated `serde_json` to 1.0.157 in the workspace lockfile (RUSTSEC-2026-0649, -0650 and -0659), and five crates whose locked versions were yanked.
 - The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
@@ -18,6 +20,20 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
+
+## Rust SDK 6.2.0 - 2026-12-25
+
+Published from commit `e7565574` using crates.io trusted publishing. The registry archive has SHA-256 `23db3e93049f9e24d43e26bd644c9cacd39fb05060a9caa24b2dab0481e82ec6`. [Crate](https://crates.io/crates/solana-stream-sdk/6.2.0) · [GitHub Release](https://github.com/ValidatorsDAO/solana-stream/releases/tag/v6.2.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51757299104)
+
+- `udp`: the repair of missing shreds takes less than half the instructions of 6.1.0, SHA-256 aside, and two thirds where the processor has no AVX2. It computes the missing shreds directly from the ones that arrived, with Lagrange's formula, where it inverted a matrix for each pattern of losses. The crate no longer depends on `reed-solomon-erasure`, which brought an old `lru` with an advisory. In time, a block whose shreds arrive out of order takes 2.1 ms instead of 2.9 ms on an x86-64 processor with AVX2 and SHA instructions. [Numbers](docs/performance.md#the-repair-itself).
+- The public API is that of 6.1.0, and nothing in your code has to change.
+
+## TypeScript SDK 4.3.0 - 2026-12-25
+
+Published from commit `009e8eec` using npm trusted publishing, with a provenance statement. The registry tarball has SHA-256 `4635654b5717f067025ea436fdceada06375941801220b4ba27ad693c4ed93c5`. [Package](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk/v/4.3.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51755649858)
+
+- `subscribeShreds` receives through `subscribeEntriesBinary` of the native client 2.2.0, so the bytes of an update no longer pass through a JSON text. Nothing changes for your code. [Numbers](docs/performance.md#shreds-native-callback).
+- `decodeEntries` reads the right range of a `DataView` and of other views.
 
 ## TypeScript SDK 4.2.0 - 2026-12-25
 
@@ -41,12 +57,6 @@ Published from commit `d06e3c9f` using npm trusted publishing, with a provenance
 
 - `subscribeEntriesBinary` is new: like `subscribeEntries`, but the callback gets `{ slot, entries }` with the bytes in a `Uint8Array`, and nothing goes through JSON. `subscribeEntries` is unchanged.
 - This package and the source of the entry decoder are built with napi 3 and `@napi-rs/cli` 3. The functions, their types and what they return are the same. On a system without a binary (Alpine, Windows), the error keeps its code `MODULE_NOT_FOUND` and now names the systems that work. The Linux release binaries of the Shreds client are both built in the manylinux2014 containers.
-
-## Native Shreds client 2.1.0 - 2026-12-24
-
-Published from commit `332a7634` using npm trusted publishing, with a provenance statement. The registry tarball has SHA-256 `0d6befc43d6f919421b5b30678272ea1fabeb4ea4f85de8c9dde72f7bfd95c09`. [Package](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.1.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/51608824415)
-
-- `subscribeEntries` takes a status callback and options after the entries callback, and returns an object with `close()`. The status callback learns when the stream connects, why it ended or could not be opened, and when the next subscription starts. `reconnect` subscribes again, and `idleTimeoutMs` ends a stream that fell silent. Before, a stream that the server closed ended without a word, and an error only reached stderr. Calls with two arguments work as before, and now also write the end of a stream to stderr.
 
 ## Rust SDK 6.0.0 - 2026-12-24
 

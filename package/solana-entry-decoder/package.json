@@ -24,12 +24,12 @@
     "test": "node --test test/decode.test.cjs",
     "build:linux:x64": "node ../../scripts/build-native-linux.mjs x86_64-unknown-linux-gnu",
     "build:linux:arm64": "node ../../scripts/build-native-linux.mjs aarch64-unknown-linux-gnu",
-    "build:mac:x64": "OPENSSL_DIR=$(brew --prefix openssl@3) OPENSSL_LIB_DIR=$(brew --prefix openssl@3)/lib OPENSSL_INCLUDE_DIR=$(brew --prefix openssl@3)/include arch -x86_64 napi build --release --platform --target x86_64-apple-darwin --no-js --output-dir dist && node ../../scripts/write-native-loader.mjs",
-    "build:mac:arm64": "napi build --release --platform --target aarch64-apple-darwin --no-js --output-dir dist && node ../../scripts/write-native-loader.mjs",
-    "build:host": "napi build --platform --release --no-js --output-dir dist && node ../../scripts/write-native-loader.mjs",
+    "build:mac:x64": "OPENSSL_DIR=$(brew --prefix openssl@3) OPENSSL_LIB_DIR=$(brew --prefix openssl@3)/lib OPENSSL_INCLUDE_DIR=$(brew --prefix openssl@3)/include arch -x86_64 napi build --release --platform --target x86_64-apple-darwin --no-js --output-dir dist -- --locked && node ../../scripts/write-native-loader.mjs",
+    "build:mac:arm64": "napi build --release --platform --target aarch64-apple-darwin --no-js --output-dir dist -- --locked && node ../../scripts/write-native-loader.mjs",
+    "build:host": "napi build --platform --release --no-js --output-dir dist -- --locked && node ../../scripts/write-native-loader.mjs",
     "build:all": "npm-run-all --parallel build:linux:x64 build:linux:arm64 build:mac:arm64 build:mac:x64",
     "build": "pnpm run build:all",
-    "build:debug": "napi build"
+    "build:debug": "napi build -- --locked"
   },
   "devDependencies": {
     "@napi-rs/cli": "3.13.0",

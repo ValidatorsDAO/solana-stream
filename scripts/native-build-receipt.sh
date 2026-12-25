@@ -10,7 +10,7 @@ case "${1:-}" in
     target="$(rustc -vV | sed -n 's/^host: //p')"
     test -n "$target"
     # Resolve before compiling. The portable builds target the same host triple.
-    cargo tree --target "$target" --edges normal,build --format '{p} [{f}]' > "$receipt/cargo-tree.txt"
+    cargo tree --locked --target "$target" --edges normal,build --format '{p} [{f}]' > "$receipt/cargo-tree.txt"
     cp Cargo.lock "$receipt/Cargo.lock"
     {
       node -p 'const p = require("./package.json"); p.name + "@" + p.version'

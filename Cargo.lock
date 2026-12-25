@@ -2422,7 +2422,7 @@ dependencies = [
 
 [[package]]
 name = "geyser-rs"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "anyhow",
  "bs58",
@@ -5240,7 +5240,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shreds-rs"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "chrono",
  "dotenvy",
@@ -5256,7 +5256,7 @@ dependencies = [
 
 [[package]]
 name = "shreds-udp-rs"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "chrono",
  "dotenvy",
@@ -7549,7 +7549,7 @@ dependencies = [
 
 [[package]]
 name = "solana-stream-sdk"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -7563,7 +7563,6 @@ dependencies = [
  "prost",
  "prost-types",
  "protobuf-src",
- "reed-solomon-erasure",
  "rustls",
  "serde",
  "serde_jsonc",
