@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Native `@validators-dao/solana-shreds-client` 2.3.0 adds `GeyserConnection`, which reads Yellowstone gRPC streams in batches: one read takes every update that has arrived, where the official Node.js client crosses between Rust and JavaScript once for each. It takes the options of the official client and uses the same Rust client underneath. The Shreds functions are unchanged.
 - npm `@validators-dao/solana-stream-sdk` 4.3.0: `subscribeShreds` receives through `subscribeEntriesBinary` of the native client 2.2.0, so the bytes of an update no longer pass through a JSON text. Nothing changes for your code. [Numbers](docs/performance.md#shreds-native-callback).
 - Native `@validators-dao/solana-shreds-client` 2.2.0 adds `subscribeEntriesBinary`: like `subscribeEntries`, but the callback gets `{ slot, entries }` with the bytes in a `Uint8Array`, and nothing goes through JSON. `subscribeEntries` is unchanged.
 - Native `@validators-dao/solana-shreds-client` 2.2.0 and the source of the entry decoder are built with napi 3 and `@napi-rs/cli` 3. The functions, their types and what they return are the same. On a system without a binary (Alpine, Windows), the error keeps its code `MODULE_NOT_FOUND` and now names the systems that work. The Linux release binaries of the Shreds client are both built in the manylinux2014 containers.

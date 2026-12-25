@@ -3123,11 +3123,12 @@ dependencies = [
 
 [[package]]
 name = "solana-shreds-client"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "futures",
  "napi",
  "napi-derive",
+ "prost",
  "rustls",
  "serde",
  "serde_json",
