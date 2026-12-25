@@ -42,6 +42,24 @@ jobs:
         run: bash scripts/check-oss-hygiene.sh
       - name: No source file over 400 lines
         run: bash scripts/check-file-length.sh
+      # pnpm adds to this list by itself when someone installs a version of today. Another
+      # setting could turn the 24 hours off, so a new one has to be named here as well.
+      - name: Only two packages of ours skip the 24 hours of pnpm
+        shell: python
+        run: |
+          import yaml
+          settings = yaml.safe_load(open("pnpm-workspace.yaml"))
+          assert settings["minimumReleaseAgeExclude"] == [
+              "@validators-dao/solana-shreds-client",
+              "@validators-dao/solana-stream-sdk",
+          ]
+          assert set(settings) == {
+              "allowBuilds",
+              "ignoredBuiltDependencies",
+              "linkWorkspacePackages",
+              "minimumReleaseAgeExclude",
+              "packages",
+          }
       - name: Hygiene gate self-test
         run: bash scripts/tests/check-oss-hygiene.test.sh
       - name: udp dependency gate self-test
