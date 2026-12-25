@@ -36,22 +36,25 @@ export function geyserChannelOptions(overrides?: ChannelOptions): ChannelOptions
  * every update that has arrived at once. The upstream one asks for each update on its own.
  */
 export class GeyserClient extends UpstreamClient {
-  readonly #options: unknown[]
-
   constructor(
     endpoint: string,
     xToken?: string,
     channelOptions?: ChannelOptions,
     reconnectOptions?: ReconnectOptions,
   ) {
-    const channel = geyserChannelOptions(channelOptions)
-    super(endpoint, xToken, channel, reconnectOptions)
-    this.#options = [endpoint, xToken, channel, reconnectOptions]
+    super(endpoint, xToken, geyserChannelOptions(channelOptions), reconnectOptions)
   }
 
   override async connect(): Promise<void> {
-    // The methods of the upstream class pass encoded messages to this private field. The
-    // package pins the upstream version, and the tests compare the two clients.
-    Object.assign(this, { _grpcClient: await connectGeyser(...this.#options) })
+    // The upstream class keeps its options in private fields, and its methods pass encoded
+    // messages to another one. This package pins the upstream version, and the tests compare
+    // the two clients.
+    const { _insecureEndpoint, _insecureXToken, _channelOptions, _reconnectOptions } =
+      this as unknown as Record<string, unknown>
+    const native = await connectGeyser(
+      ...[_insecureEndpoint, _insecureXToken],
+      ...[_channelOptions, _reconnectOptions],
+    )
+    Object.assign(this, { _grpcClient: native })
   }
 }

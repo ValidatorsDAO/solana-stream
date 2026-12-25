@@ -28,6 +28,8 @@ const serve = async (answer) => {
     const call = {
       method: headers[':path'].split('/').pop(),
       token: headers['x-token'],
+      window: stream.session.remoteSettings.initialWindowSize,
+      closed: once(stream, 'close'),
       received: [],
       send: (...messages) => stream.write(Buffer.concat(messages.map(frame))),
       end: (code = 0, message = '') => {
@@ -175,6 +177,103 @@ test('a stream can be read with pauses and with for await, and ends early', asyn
   })
 })
 
+/** Sends this many updates at once, with the numbers from 1 on as their slots. */
+const slots = (count) => (call) => {
+  const { SubscribeUpdate } = upstream
+  const update = (slot) =>
+    SubscribeUpdate.encode(
+      SubscribeUpdate.fromPartial({ slot: { slot: String(slot) } }),
+    ).finish()
+  call.send(...Array.from({ length: count }, (_, i) => update(i + 1)))
+}
+
+test('what a handler awaits is done before the next update', async () => {
+  const [total, seen] = await both(slots(1000), async (client) => {
+    const stream = await client.subscribe()
+    // Keeps the count over two awaits, like a handler that looks something up in a cache.
+    const lookUp = async () => (async () => {})()
+    let total = 0
+    stream.on('data', async () => {
+      const before = total
+      await lookUp()
+      total = before + 1
+    })
+    const seen = []
+    while (seen.at(-1) !== '1000') {
+      const [{ slot }] = await once(stream, 'data')
+      seen.push(slot.slot)
+    }
+    await new Promise(setImmediate)
+    stream.destroy()
+    return [total, seen]
+  })
+  assert.equal(total, 1000)
+  assert.equal(seen.length, 1000)
+})
+
+test('timers run while a slow handler works through many updates', async () => {
+  for (const Client of clients) {
+    const client = new Client(await serve(slots(200)))
+    await client.connect()
+    const stream = await client.subscribe()
+    let ticks = 0
+    const timer = setInterval(() => (ticks += 1), 1)
+    await new Promise((resolve) => {
+      stream.on('data', ({ slot }) => {
+        const end = performance.now() + 1
+        while (performance.now() < end);
+        if (slot.slot === '200') resolve()
+      })
+    })
+    clearInterval(timer)
+    stream.destroy()
+    assert.ok(ticks > 50, `${Client.name}: ${ticks} ticks in 200 ms`)
+  }
+})
+
+test('what an application keeps of an update holds no more than the update', async () => {
+  const sent = updates()
+  const largest = Math.max(...sent.map(({ length }) => length))
+  const small = sent.at(-2).length
+  await both(
+    (call) => {
+      call.send(...sent)
+      call.end()
+    },
+    async (client) => {
+      for await (const { account, transaction } of await client.subscribe()) {
+        const bytes = account?.account.data ?? transaction?.transaction.signature
+        const held = bytes?.buffer.byteLength ?? 0
+        assert.ok(held <= (account ? largest : small), `${held} bytes`)
+      }
+    },
+  )
+})
+
+test('channel options reach the connection, and destroy() the server', async () => {
+  const windows = { grpcInitialStreamWindowSize: 3 << 20 }
+  await both(
+    (call) => {
+      call.send(Buffer.from([8, call.window >> 20]))
+      call.end()
+    },
+    async (client) => {
+      const { slot } = await client.getSlot()
+      assert.equal(slot, '3') // MiB
+    },
+    undefined,
+    { ...windows, grpcHttp2AdaptiveWindow: false },
+  )
+  let closed
+  const [, GeyserClient] = clients
+  const client = new GeyserClient(await serve((call) => (closed = call.closed)))
+  // A proxy around the client, as some tools for tracing make one, works too.
+  await new Proxy(client, {}).connect()
+  const stream = await client.subscribe()
+  stream.destroy()
+  await closed
+})
+
 test('the token and the requests reach the server, and a wrong one does not', async () => {
   const request = { slots: { s: { filterByCommitment: true } }, commitment: 1 }
   const memcmp = { a: { filters: [{ memcmp: { offset: '0' } }] } }
@@ -229,12 +328,21 @@ test('a stream that reconnects has the same events', async () => {
       call.end(number < 3 ? 14 : 3, 'gone')
     },
     async (client) =>
-      listen(await client.subscribeWithReconnect({ transactions: { s: {} } })),
+      listen(
+        await client.subscribeWithReconnect({
+          transactions: { s: {} },
+          fromSlot: '1',
+        }),
+      ),
     undefined,
     undefined,
     { backoff: { initialIntervalMs: 1, maxRetries: 5 } },
   )
-  assert.equal(events.filter(({ type }) => type === 'Disconnected').length, 2)
+  const drops = events.filter(({ type }) => type === 'Disconnected')
+  assert.deepEqual(
+    drops.map(({ replayFromSlot }) => replayFromSlot),
+    ['1', '1'],
+  )
 })
 
 test('the methods with one answer, and their errors, are the same', async () => {

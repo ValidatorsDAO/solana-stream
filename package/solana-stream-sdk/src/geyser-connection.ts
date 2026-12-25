@@ -20,6 +20,9 @@ interface NativeStream {
   close(): void
 }
 
+/** How long updates follow each other before timers and I/O get their turn, in ms. */
+const TURN = 1
+
 /**
  * Gives the stream classes of the upstream package what they read from their own native
  * stream, one update at a time. `Item` is what they expect for an update.
@@ -27,6 +30,7 @@ interface NativeStream {
 class Updates<Item> {
   private batch: Buffer = Buffer.alloc(0)
   private at = 0
+  private turn = 0
   private disconnected?: Omit<Disconnected, 'type'>
 
   constructor(
@@ -36,12 +40,25 @@ class Updates<Item> {
 
   read(): Promise<Item | Disconnected | null> {
     const next = this.next()
-    return next ? Promise.resolve(next) : this.nextBatch()
+    if (!next) return this.nextBatch()
+    // Each update of the upstream client comes from another thread, so what the handler of the
+    // last one awaits is done before. A resolved promise would overtake it.
+    return new Promise((resolve) => {
+      if (performance.now() - this.turn < TURN) {
+        process.nextTick(resolve, next)
+        return
+      }
+      setImmediate(() => {
+        this.turn = performance.now()
+        resolve(next)
+      })
+    })
   }
 
   private async nextBatch(): Promise<Item | Disconnected | null> {
     const batch = await this.stream.read()
     if (!batch) return null
+    this.turn = performance.now()
     const { buffer, byteOffset, byteLength } = batch.updates
     this.batch = Buffer.from(buffer, byteOffset, byteLength)
     this.at = 0
@@ -53,9 +70,12 @@ class Updates<Item> {
     if (this.at < this.batch.length) {
       const start = this.at + 4
       this.at = start + this.batch.readUInt32LE(this.at)
-      // A copy: the bytes in a decoded update are views, and one key that the application
-      // keeps would hold on to the whole batch.
-      return this.item(Buffer.from(this.batch.subarray(start, this.at)))
+      // A copy in memory of its own: the bytes in a decoded update are views, and one key that
+      // the application keeps holds on to what it is a view of. Buffer.from() would take that
+      // from a pool, which has 64 KiB in new versions of Node.js.
+      const update = Buffer.allocUnsafeSlow(this.at - start)
+      this.batch.copy(update, 0, start, this.at)
+      return this.item(update)
     }
     const { disconnected } = this
     this.disconnected = undefined
