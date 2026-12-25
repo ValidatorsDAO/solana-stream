@@ -18,6 +18,7 @@ cargo deny check
 pnpm install --frozen-lockfile && pnpm audit
 node scripts/check-erpc-endpoints.mjs
 bash scripts/check-oss-hygiene.sh
+bash scripts/check-file-length.sh
 bash scripts/tests/check-oss-hygiene.test.sh
 bash scripts/run-gitleaks.sh git --redact --config .gitleaks.toml --log-opts=--all .
 ```

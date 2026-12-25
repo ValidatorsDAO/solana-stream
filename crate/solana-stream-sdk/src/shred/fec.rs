@@ -3,13 +3,13 @@
 
 use std::sync::LazyLock;
 
-use reed_solomon_erasure::galois_8::ReedSolomon;
+use reed_solomon_erasure::ReedSolomon;
 
-use super::*;
+use super::{field::Field, *};
 
 const DATA: usize = DATA_SHREDS_PER_FEC_BLOCK;
 const TOTAL: usize = DATA + CODING_SHREDS_PER_FEC_BLOCK;
-static CODEC: LazyLock<ReedSolomon> =
+static CODEC: LazyLock<ReedSolomon<Field>> =
     LazyLock::new(|| ReedSolomon::new(DATA, TOTAL - DATA).expect("fixed 32:32 erasure config"));
 
 impl Shred {

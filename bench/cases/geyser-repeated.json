@@ -1,0 +1,6 @@
+{
+  "about": "Every update arrives three times, as after a replay. The client counts it once.",
+  "service": "geyser",
+  "streams": [{ "live": 100, "until": 139, "times": 3 }],
+  "result": { "slots": [[100, 139]], "missed": false }
+}

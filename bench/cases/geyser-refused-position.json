@@ -1,0 +1,15 @@
+{
+  "about": "The client was away for longer than the server keeps slots, so its position is refused. It goes on from the oldest slot there is, or from the live one, and says that updates may be missing.",
+  "service": "geyser",
+  "streams": [
+    { "live": 100, "until": 119, "end": { "status": "UNAVAILABLE" } },
+    { "live": 400, "until": 409, "oldest": 300 }
+  ],
+  "result": {
+    "slots": [
+      [100, 119],
+      [400, 409]
+    ],
+    "missed": true
+  }
+}

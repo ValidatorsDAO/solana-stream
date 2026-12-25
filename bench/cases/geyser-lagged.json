@@ -1,0 +1,14 @@
+{
+  "about": "The server ends the stream because the client read too slowly. The status is the one of a refused position, with another text. The position is still good, and the client has every slot.",
+  "service": "geyser",
+  "streams": [
+    {
+      "live": 100,
+      "until": 119,
+      "cut_short": true,
+      "end": { "status": "INTERNAL", "message": "lagged to send an update" }
+    },
+    { "live": 130, "until": 139 }
+  ],
+  "result": { "slots": [[100, 139]], "missed": false }
+}

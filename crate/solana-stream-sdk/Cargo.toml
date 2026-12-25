@@ -1,6 +1,6 @@
 [package]
 name = "solana-stream-sdk"
-version = "6.0.0"
+version = "6.1.0"
 description = "Rust SDK for Solana streaming data"
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
@@ -11,11 +11,15 @@ repository = "https://github.com/ValidatorsDAO/solana-stream"
 keywords = ["solana", "blockchain", "streaming", "grpc", "shreds"]
 categories = ["api-bindings", "network-programming"]
 
+# Without this, docs.rs has no page for the modules behind `udp`.
+[package.metadata.docs.rs]
+features = ["udp"]
+
 [features]
 default = []
 # UDP shred reception, shred decoding and signature checks (`shred`), and deshredding.
 # The decoder is the SDK's own (Agave 4.5's shred format, checked against solana-ledger 4.5.2
-# in tests/shred_differential.rs), so this feature builds neither solana-ledger nor
+# in tests/shred_differential), so this feature builds neither solana-ledger nor
 # RocksDB, OpenSSL or bzip2, and needs no [patch] or libclang. solana-rpc-client is for
 # block times (the SDK fetches no leader schedule); it uses reqwest with rustls.
 udp = [
@@ -71,8 +75,8 @@ zstd = "0.13"
 solana-hash = { workspace = true }
 solana-keypair = { workspace = true }
 solana-signer = { workspace = true }
-# The tests make shreds with solana-ledger's Shredder (shreds_udp.rs, entries_wire.rs,
-# shred_differential.rs) and compare the decoder with solana-ledger and its signature
+# The tests make shreds with solana-ledger's Shredder (src/shreds_udp/tests, entries_wire.rs,
+# shred_differential) and compare the decoder with solana-ledger and its signature
 # check, which takes the other three. Dev-dependencies only: users of the crate never
 # build them. solana-ledger needs the rust-rocksdb [patch] in ../../Cargo.toml.
 lazy-lru = "0.1.4"
