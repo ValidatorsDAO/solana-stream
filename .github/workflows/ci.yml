@@ -203,12 +203,12 @@ jobs:
           cargo test -p solana-stream-bench --bench time --locked
           cargo test -p solana-stream-bench --bench instructions --no-run --locked
       # solana-ledger turns on features of shared crates, and the benchmarks would measure an
-      # SDK that its users do not have. This feature tells that it got in.
-      - name: The benchmarks are built without solana-ledger's features
+      # SDK that its users do not have.
+      - name: The benchmarks are built without solana-ledger
         run: |
-          features=$(cargo tree -p solana-stream-bench -e features -i reed-solomon-erasure --locked)
-          echo "$features"
-          [[ "$features" == reed-solomon-erasure* && "$features" != *simd-accel* ]]
+          tree=$(cargo tree -p solana-stream-bench --prefix none --locked)
+          [[ "$tree" == solana-stream-bench* ]]
+          ! grep '^solana-ledger ' <<< "$tree"
       # The SDK's udp tests (the shred decoder against solana-ledger) on their own: in the
       # workspace run they depend on a client enabling `udp`.
       - name: SDK tests with the udp feature
