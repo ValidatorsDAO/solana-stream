@@ -7563,7 +7563,6 @@ dependencies = [
  "prost",
  "prost-types",
  "protobuf-src",
- "reed-solomon-erasure",
  "rustls",
  "serde",
  "serde_jsonc",

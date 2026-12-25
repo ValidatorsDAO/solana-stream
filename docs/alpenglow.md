@@ -83,21 +83,21 @@ fn handle(ready: &ShredReadyBatch) {
 
 ### Shredstream gRPC
 
-The gRPC client is unchanged. `decode_entries` (Rust) and `decodeSolanaEntries`
-(Node.js) are the entry decoders for the `entries` bytes; treat a frame that decodes to
+The gRPC client is unchanged. `decode_entries` (Rust) and `decodeEntries`
+(Node.js, from SDK 4.2) are the entry decoders for the `entries` bytes; treat a frame that decodes to
 0 entries as a frame without transactions. `decode_block_component` takes the same byte
 slice as `decode_entries` if you need the marker kind.
 
-In Node.js, `decodeSolanaEntries` still returns `[]` for a marker. When the `entries`
+In Node.js, `decodeEntries` returns `[]` for a marker. When the `entries`
 bytes come from a Shredstream provider, call `classifyBlockMarker` first:
 
 ```ts
-import { classifyBlockMarker, decodeSolanaEntries } from '@validators-dao/solana-stream-sdk'
+import { classifyBlockMarker, decodeEntries } from '@validators-dao/solana-stream-sdk'
 
 const bytes = new Uint8Array(entries)
 const marker = classifyBlockMarker(bytes) // null for an entry batch
 if (marker === null) {
-  const decoded = decodeSolanaEntries(bytes)
+  const decoded = decodeEntries(bytes)
 } else {
   // 'BlockFooter' | 'BlockHeader' | 'UpdateParent' | 'GenesisCertificate' | 'Unknown'
 }

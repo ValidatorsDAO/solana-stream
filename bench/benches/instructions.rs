@@ -19,8 +19,8 @@ fn entries() -> &'static [u8] {
 fn setup(delivery: Delivery) -> (&'static Runtime, &'static [UdpDatagram]) {
     let runtime = Builder::new_current_thread().build().unwrap();
     let shreds = sample().shreds;
-    // What a process does once, like making the tables of the codec, happens here. The other
-    // order leaves the repairs of the counted one to do.
+    // What a process does once, like making the tables of the codec, happens here, with another
+    // order than the one that is counted.
     runtime.block_on(receive(&datagrams(&shreds, delivery, 1)));
     let datagrams = datagrams(&shreds, delivery, 2);
     (Box::leak(Box::new(runtime)), datagrams.leak())

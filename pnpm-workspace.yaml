@@ -1,4 +1,11 @@
-linkWorkspacePackages: true
+linkWorkspacePackages: false
+
+# pnpm 11 waits until a version has been on npm for 24 hours, which keeps out a package that
+# somebody took over. This version is our own. Its integrity in the lockfile is that of the
+# tarball that our Release workflow built, tested and published (run 51608824415). Name one
+# version only, never the package. The line can go on 2026-12-25 at 15:45 UTC.
+minimumReleaseAgeExclude:
+  - '@validators-dao/solana-shreds-client@2.1.0'
 
 packages:
   - client/*-ts

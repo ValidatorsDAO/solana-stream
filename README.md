@@ -90,7 +90,7 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 | --- | --- | --- |
 | [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/6.0.0) (Rust) | **6.0.0** | Agave 4.5.2 crates, with `solana-transaction` and `solana-message` 6. [v6 migration](docs/migration-v6.md) · [UDP guide](docs/udp-shreds.md) |
 | [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.1.0** | Loads on macOS 27, and opens 16 MiB Geyser receive windows by default. [Changes](CHANGELOG.md#typescript-sdk-410---2026-12-24) |
-| [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.0.1) (Node native) | **2.0.1** | Serializes Shreds gRPC entries directly to the existing JSON callback. Includes native binaries for Linux and macOS on x64 and ARM64. |
+| [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.1.0) (Node native) | **2.1.0** | Tells the application when a stream stops, reconnects if asked, and can be closed. Includes native binaries for Linux and macOS on x64 and ARM64. |
 
 The packages follow independent version lines. Check the package-registry badges above for newer releases. Rust SDK 6.0.0 requires Rust **1.99.1+**. TypeScript requires Node.js **22+**.
 
