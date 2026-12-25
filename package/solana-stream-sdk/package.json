@@ -1,7 +1,7 @@
 {
   "name": "@validators-dao/solana-stream-sdk",
   "description": "Solana Stream SDK by Validators DAO",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -36,7 +36,7 @@
   "dependencies": {
     "@triton-one/yellowstone-grpc": "10.1.0",
     "@validators-dao/solana-entry-decoder": "workspace:*",
-    "@validators-dao/solana-shreds-client": "2.1.0",
+    "@validators-dao/solana-shreds-client": "2.2.0",
     "bs58": "6.0.0"
   },
   "devDependencies": {
