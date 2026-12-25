@@ -1,0 +1,21 @@
+[package]
+name = "solana-stream-bench-shreds"
+version = "0.0.0"
+description = "Makes the shreds of the benchmarks with Agave's Shredder. Not published."
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# Only dev-dependencies, as in the SDK: see the licences in deny.toml.
+[dev-dependencies]
+solana-hash = { workspace = true }
+solana-keypair = { workspace = true }
+solana-ledger = { workspace = true }
+solana-stream-bench = { path = ".." }
+solana-stream-sdk = { workspace = true }
+
+[[example]]
+name = "make"
+
+[[test]]
+name = "sample"

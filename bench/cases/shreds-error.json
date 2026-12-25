@@ -1,0 +1,15 @@
+{
+  "about": "The stream fails.",
+  "service": "shredstream",
+  "streams": [
+    { "live": 100, "until": 119, "end": { "status": "UNAVAILABLE" } },
+    { "live": 130, "until": 139 }
+  ],
+  "result": {
+    "slots": [
+      [100, 119],
+      [130, 139]
+    ],
+    "missed": true
+  }
+}

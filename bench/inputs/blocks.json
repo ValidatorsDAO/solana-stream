@@ -1,0 +1,54 @@
+{
+  "transactionsPerEntry": 32,
+  "sample": {
+    "slot": 485402241,
+    "first": 64,
+    "blockhash": "S9Xs4KYQ9qH8Cs4h4nUT3YWXwDHyfZtcXNDevH5U2di",
+    "transactions": 64,
+    "versions": {
+      "0": 28,
+      "1": 27,
+      "legacy": 9
+    },
+    "bytes": 61228,
+    "sha256": "bd5f9c141b3735ed90e3dbaf33a20d08105bb65a3b7e22c471c500f907abf80c"
+  },
+  "blocks": [
+    {
+      "slot": 485402241,
+      "blockhash": "S9Xs4KYQ9qH8Cs4h4nUT3YWXwDHyfZtcXNDevH5U2di",
+      "transactions": 409,
+      "versions": {
+        "0": 140,
+        "1": 200,
+        "legacy": 69
+      },
+      "bytes": 364106,
+      "sha256": "1ea0fba3cc8c09285f12b07d38d47436eb1a705f96645d72e5a2f5311f748252"
+    },
+    {
+      "slot": 485402246,
+      "blockhash": "682J37Vri3sZPuHEzHbZMv7HqiM3E6MXAGcTDvKDa4cc",
+      "transactions": 395,
+      "versions": {
+        "0": 150,
+        "1": 187,
+        "legacy": 58
+      },
+      "bytes": 391715,
+      "sha256": "e4b239195d74c974427b793002a1787702ea756c96038d48a86b4f49251c4878"
+    },
+    {
+      "slot": 485402251,
+      "blockhash": "AyWy8c5cuA7Fp4quEreVnQZtMqXWtfGcGvSxN4wrAP4H",
+      "transactions": 406,
+      "versions": {
+        "0": 151,
+        "1": 158,
+        "legacy": 97
+      },
+      "bytes": 429316,
+      "sha256": "29e0b10473d24dc620c46b5d5c62c273e4a347c397080237aff61021db066e1c"
+    }
+  ]
+}
