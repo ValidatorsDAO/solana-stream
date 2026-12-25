@@ -6,6 +6,8 @@ const http2 = require('node:http2')
 const { resolve } = require('node:path')
 const { after, test } = require('node:test')
 const { setTimeout: sleep } = require('node:timers/promises')
+const { setFlagsFromString } = require('node:v8')
+const { runInNewContext } = require('node:vm')
 
 const { GeyserConnection } = require(
   resolve(process.env.SHREDS_CLIENT_BINDING ?? `${__dirname}/../dist`),
@@ -44,12 +46,14 @@ const frame = (message) => {
   head.writeUInt32BE(message.length, 1)
   return Buffer.concat([head, message])
 }
-/** A SubscribeUpdate with one filter of this name, of 128 to 16383 bytes. */
-const update = (name) =>
-  Buffer.concat([
-    Buffer.from([10, (name.length & 127) | 128, name.length >> 7]),
-    Buffer.from(name),
-  ])
+/** A SubscribeUpdate with one filter of this name. */
+const update = (name) => {
+  const size = []
+  for (let rest = name.length; rest > 0; rest >>= 7) {
+    size.push((rest & 127) | (rest > 127 ? 128 : 0))
+  }
+  return Buffer.concat([Buffer.from([10, ...size]), Buffer.from(name)])
+}
 const named = (number) => update(String(number).padEnd(200, '.'))
 
 /** Takes a batch apart. */
@@ -71,6 +75,8 @@ const readAll = async (stream) => {
 
 test('every update arrives whole and in order, in a few batches', async () => {
   const sent = Array.from({ length: 5000 }, (_, number) => named(number))
+  // More than the 4 MiB that a gRPC client takes by default.
+  sent.push(update('x'.repeat(5_000_000)))
   const endpoint = await serve((stream) =>
     stream.end(Buffer.concat(sent.map(frame))),
   )
@@ -79,7 +85,8 @@ test('every update arrives whole and in order, in a few batches', async () => {
   assert.deepEqual(batches.flatMap(updatesOf), sent)
   // 1 MB in batches of 64 KiB, and an update that crosses the limit is still in.
   assert.ok(batches.length < sent.length / 10, `${batches.length} batches`)
-  assert.ok(batches.every(({ updates }) => updates.length < 66_000))
+  const small = batches.slice(0, -1)
+  assert.ok(small.every(({ updates }) => updates.length < 66_000))
 })
 
 test('an update does not wait for the next one', async () => {
@@ -146,6 +153,7 @@ test('close() ends the subscription at the server, a read that waits, and writin
   const connection = await GeyserConnection.connect(endpoint)
   const stream = await connection.subscribe()
   const waiting = stream.read()
+  await sleep(100)
   stream.close()
   assert.equal(await waiting, null)
   await gone
@@ -153,6 +161,40 @@ test('close() ends the subscription at the server, a read that waits, and writin
     stream.writeRaw(Buffer.alloc(0)),
     /Cannot write to a closed subscription stream/,
   )
+})
+
+test('nothing arrives after close(), however busy the stream is', async () => {
+  const updates = Buffer.concat(Array(500).fill(frame(named(1))))
+  const endpoint = await serve((stream) => {
+    const write = () => {
+      while (stream.writable && stream.write(updates));
+      stream.once('drain', write)
+    }
+    write()
+  })
+  const connection = await GeyserConnection.connect(endpoint)
+  for (let round = 0; round < 200; round += 1) {
+    const stream = await connection.subscribe()
+    assert.ok(await stream.read())
+    // The task fills the next batch now. Close at another moment of that in each round.
+    const moment = performance.now() + (round % 20) / 100
+    while (performance.now() < moment);
+    stream.close()
+    // Not assert.equal(): its message would compare a batch with null, line by line.
+    assert.ok((await stream.read()) === null, `round ${round}`)
+  }
+})
+
+test('a stream that the application lets go of ends at the server', async () => {
+  let closed
+  const gone = new Promise((resolve) => (closed = resolve))
+  const endpoint = await serve((stream) => stream.on('close', closed))
+  const connection = await GeyserConnection.connect(endpoint)
+  await connection.subscribe()
+  setFlagsFromString('--expose-gc')
+  const collect = setInterval(runInNewContext('gc'), 20)
+  await gone
+  clearInterval(collect)
 })
 
 test('writeRaw sends another request, and the token and the first request arrive', async () => {
@@ -188,6 +230,8 @@ test('a stream that reconnects tells where the connection dropped', async () => 
     policy: 'NoReplay',
   })
   const stream = await connection.subscribeWithReconnect()
+  // All of it is there before the first read, and still comes in its order.
+  await sleep(300)
   const seen = []
   while (seen.length < 3) {
     const batch = await stream.read()
@@ -208,6 +252,20 @@ test('a stream that reconnects tells where the connection dropped', async () => 
       { code: 'InvalidArg' },
     )
   }
+})
+
+test('a read ends when the task that receives fails', async () => {
+  const endpoint = await serve((stream) => stream.end())
+  // Too long for a duration: the Rust client panics when it computes the next delay.
+  const backoff = { initialIntervalMs: 1000, multiplier: 1e300 }
+  const connection = await GeyserConnection.connect(endpoint, null, null, {
+    backoff,
+  })
+  const stream = await connection.subscribeWithReconnect()
+  const readToTheEnd = async () => {
+    while (await stream.read());
+  }
+  await assert.rejects(readToTheEnd(), /reconnect stream receive panicked/)
 })
 
 test('call() asks a method with one answer', async () => {

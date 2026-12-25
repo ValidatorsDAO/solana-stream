@@ -172,6 +172,8 @@ enum Event {
     Disconnected(Disconnected),
 }
 
+type Events = BoxStream<'static, std::result::Result<Event, tonic::Status>>;
+
 #[napi(object, object_from_js = false)]
 pub struct GeyserBank {
     pub slot: String,
@@ -248,20 +250,28 @@ impl Shared {
     fn arrived(&self) -> MutexGuard<'_, Arrived> {
         self.arrived.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
 
-    async fn receive(
-        &self,
-        mut events: BoxStream<'static, std::result::Result<Event, tonic::Status>>,
-        kind: &str,
-    ) {
-        let end = loop {
+/// The task that receives. When it is over, however that came about, it tells the reader.
+struct Receiver {
+    shared: Arc<Shared>,
+    end: Result<()>,
+}
+
+impl Receiver {
+    async fn receive(mut self, mut events: Events, kind: &str) {
+        self.end = loop {
             match events.next().await {
                 Some(Ok(event)) => {
-                    while self.arrived().is_full() {
-                        self.emptied.notified().await;
+                    while self.shared.arrived().is_full() {
+                        self.shared.emptied.notified().await;
                     }
-                    self.arrived().push(event);
-                    self.filled.notify_one();
+                    let mut arrived = self.shared.arrived();
+                    if arrived.end.is_some() {
+                        return; // Closed.
+                    }
+                    arrived.push(event);
+                    self.shared.filled.notify_one();
                 }
                 Some(Err(error)) => {
                     let reason = format!("{kind} stream receive failed");
@@ -270,8 +280,14 @@ impl Shared {
                 None => break Ok(()),
             }
         };
-        self.arrived().end = Some(end);
-        self.filled.notify_one();
+    }
+}
+
+impl Drop for Receiver {
+    fn drop(&mut self) {
+        let end = std::mem::replace(&mut self.end, Ok(()));
+        self.shared.arrived().end.get_or_insert(end);
+        self.shared.filled.notify_one();
     }
 }
 
@@ -287,14 +303,15 @@ pub struct GeyserStream {
 
 #[napi]
 impl GeyserStream {
-    fn new(
-        sink: Sink,
-        events: BoxStream<'static, std::result::Result<Event, tonic::Status>>,
-        kind: &'static str,
-    ) -> Self {
+    fn new(sink: Sink, events: Events, kind: &'static str) -> Self {
         let shared = Arc::<Shared>::default();
-        let receiver = Arc::clone(&shared);
-        let task = spawn(async move { receiver.receive(events, kind).await }).abort_handle();
+        let receiver = Receiver {
+            shared: Arc::clone(&shared),
+            end: Err(Error::from_reason(format!(
+                "{kind} stream receive panicked"
+            ))),
+        };
+        let task = spawn(receiver.receive(events, kind)).abort_handle();
         Self {
             kind,
             shared,
@@ -355,16 +372,16 @@ impl GeyserStream {
     /// Ends the subscription. A read that waits gets null.
     #[napi]
     pub fn close(&self) {
-        self.task.abort();
-        self.sink
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
         *self.shared.arrived() = Arrived {
             end: Some(Ok(())),
             ..Default::default()
         };
         self.shared.filled.notify_one();
+        self.task.abort();
+        self.sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
     }
 }
 
