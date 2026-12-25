@@ -173,7 +173,7 @@ test('nothing arrives after close(), however busy the stream is', async () => {
     write()
   })
   for (let round = 0; round < 200; round += 1) {
-    // One for each round: the server of Node.js before 24.24 refuses new streams on a connection
+    // One for each round: the server of Node.js before 24.23 refuses new streams on a connection
     // where many were cancelled.
     const connection = await GeyserConnection.connect(endpoint)
     const stream = await connection.subscribe()
