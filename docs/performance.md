@@ -52,7 +52,7 @@ The codec multiplied one byte at a time. It now uses the SIMD instructions of th
 | Reordered | 19,061,013 | 4,960,690 | 19,183,308 |
 | Reordered, one in five missing | 19,044,513 | 4,928,416 | 19,168,314 |
 
-Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same in every column. These are instructions, not time, and NEON was not counted. [Input, deliveries and how to run it](../bench/README.md)
+Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. For the last column, the question for AVX2 in `shred/field.rs` was answered with no. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same in every column. These are instructions, not time, and NEON was not counted. [Input, deliveries and how to run it](../bench/README.md)
 
 ### Transaction watcher
 
@@ -72,11 +72,21 @@ For 100% hits, batch p95/p99/p99.9 went from 461/3547/21676 µs to 350/3370/1887
 
 The native Shreds gRPC client serializes a borrowed byte slice directly into the published JSON callback format. For a deterministic 8 KiB payload, the original serializer made 17 allocator calls and requested 328,315 bytes. The borrowed serializer made 9 calls and requested 65,408 bytes. At 64 KiB the counts were 20 → 12 calls and 2,622,075 → 524,160 bytes. These measurements count Rust allocator requests including reallocations during serialization. They exclude the JS runtime and queued callback strings.
 
-The loopback harness timestamps a server write and its corresponding JavaScript callback, checks the entire JSON result including ordering, and reports throughput, percentiles, CPU time and process peak RSS. The sender limits outstanding messages to the chosen burst size. Applications that parse JSON, perform asynchronous work or receive from a remote provider have additional costs. The native addon uses a nonblocking threadsafe callback queue. Its memory use can grow when the event loop cannot keep up. [Native harness and comparison](https://github.com/ValidatorsDAO/solana-stream/pull/148)
+The loopback harness of that change timestamped a server write and its corresponding JavaScript callback, checked the entire JSON result including ordering, and reported throughput, percentiles, CPU time and process peak RSS. The sender limits outstanding messages to the chosen burst size. Today `bench/stream.cjs` measures up to the bytes in a `Uint8Array`, so for `subscribeEntries` it includes `JSON.parse` and reports about half of the messages/s below for the same binary. Its numbers do not compare with the ones in the next paragraph. Applications that parse JSON, perform asynchronous work or receive from a remote provider have additional costs. The native addon uses a nonblocking threadsafe callback queue. Its memory use can grow when the event loop cannot keep up. [Native harness and comparison](https://github.com/ValidatorsDAO/solana-stream/pull/148)
 
 On a single Linux x64 Actions runner, each binary delivered all 8,192 messages in each of three interleaved release runs. Every message carried 8 KiB and the sender allowed 32 outstanding. Each process warmed up on 256 messages. The base delivered 6,965 messages/s and the candidate 23,975. Median run p50/p95/p99/p99.9 went from 2.383/4.370/4.659/4.815 ms to 0.688/1.377/1.513/1.576 ms. Process CPU time fell from 1,356 ms to 523 ms. Peak RSS rose from 75,004 to 76,032 KiB. [Same-runner comparison](https://github.com/ValidatorsDAO/solana-stream/actions/runs/46836938913/job/143307754805)
 
 A candidate ARM64 addon built on macOS 26 also loaded on macOS 27.2 with Node 24.22.3. On the public Shreds example endpoint it delivered 64 messages in 2.388 seconds. The published entry decoder read 1,816 transactions with zero decode errors. The service did not expose a validator version in this subscription.
+
+`subscribeEntriesBinary` (2.2.0) hands over the bytes and skips the JSON on both sides. Today's harness, with 2,048 messages of 30,614 bytes (what 32 mainnet transactions take), 8 outstanding, and an application that ends up with a `Uint8Array` either way:
+
+| Median of three runs, interleaved | `subscribeEntries` and `JSON.parse` | `subscribeEntriesBinary` |
+| --- | ---: | ---: |
+| CPU time of the process, server included | 2,808 ms | 247 ms |
+| From the write of the server to the bytes in the application, p50 | 8.8 ms | 0.56 ms |
+| Peak RSS | 85,960 KiB | 132,204 KiB |
+
+AMD Ryzen 9 5950X, Node.js 24.24.0. The machine did other work at the same time (load about 110 on 32 threads), so read the ratio of the CPU times, and not the times. The p50 depends on that load. The buffers wait for the garbage collector: the peak was 148,824 KiB after 60,000 messages. Reproduce with `node bench/stream.cjs <addon> 30614 2048 8 binary`, and without `binary`.
 
 ### Geyser handler queue
 
