@@ -3222,7 +3222,7 @@ dependencies = [
 
 [[package]]
 name = "solana-stream-sdk"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "dashmap",
  "futures",

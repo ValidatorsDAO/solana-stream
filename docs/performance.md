@@ -44,15 +44,25 @@ This experiment isolates queueing behind one recovery on loopback. A first-obser
 
 ### The repair itself
 
-Any 32 shards of a set give the other 32: at each byte, the 64 are the values of one polynomial. Each missing shard is a sum of the 32 that arrived, multiplied by factors. Until 6.0.0 the codec multiplied one byte at a time. 6.1.0 uses the SIMD instructions of the processor, AVX2 where it has them and NEON on ARM64. After 6.1.0 the factors come from Lagrange's formula, where a matrix was inverted before, and four sums are made at once.
+Any 32 shards of a set give the other 32: at each byte, the 64 are the values of one polynomial. Each missing shard is a sum of the 32 that arrived, multiplied by factors. Until 6.0.0 the codec multiplied one byte at a time. 6.1.0 uses the SIMD instructions of the processor, AVX2 where it has them and NEON on ARM64. From 6.2.0 the factors come from Lagrange's formula, where a matrix was inverted before, and four sums are made at once.
 
-| Instructions for 64 mainnet transactions, SHA-256 left out | 6.0.0 | 6.1.0 | After 6.1.0 | The same without AVX2 |
+| Instructions for 64 mainnet transactions, SHA-256 left out | 6.0.0 | 6.1.0 | 6.2.0 | The same without AVX2 |
 | --- | ---: | ---: | ---: | ---: |
 | Shreds in order | 991,560 | 994,842 | 994,357 | 990,085 |
 | Reordered | 19,061,013 | 4,960,690 | 2,275,350 | 13,117,562 |
 | Reordered, one in five missing | 19,044,513 | 4,928,416 | 2,170,246 | 13,027,758 |
 
 Counted by Valgrind 3.26 on x86-64 with Rust 1.99.1. For the last column, the question for AVX2 in `shred/codec/sum.rs` was answered with no. SHA-256 is left out because Valgrind has no SHA instructions, and its 13,132,404 are the same in every column. These are instructions, not time, and NEON was not counted. [Input, deliveries and how to run it](../bench/README.md)
+
+In time, for the 409 transactions of mainnet slot 485402241, with AVX2 and the SHA instructions of the processor:
+
+| Median of 5 rounds | 6.0.0 | 6.1.0 | 6.2.0 |
+| --- | ---: | ---: | ---: |
+| Shreds in order | 0.59 ms | 0.65 ms | 0.60 ms |
+| Reordered | 7.90 ms | 2.95 ms | 2.06 ms |
+| Reordered, one in five missing | 7.27 ms | 2.84 ms | 1.99 ms |
+
+The three ran in turn on an AMD Ryzen 9 5950X that did other work too (load 16 to 35 on 32 threads), with Rust 1.99.1. In each round 6.2.0 was 1.38 to 1.58 times as fast as 6.1.0 for the two reordered cases. Shreds in order need no repair, and the differences there are noise.
 
 ### Transaction watcher
 

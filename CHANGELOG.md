@@ -3,7 +3,6 @@
 ## Unreleased
 
 - npm `@validators-dao/solana-stream-sdk` 4.3.0: `subscribeShreds` receives through `subscribeEntriesBinary` of the native client 2.2.0, so the bytes of an update no longer pass through a JSON text. Nothing changes for your code. [Numbers](docs/performance.md#shreds-native-callback).
-- Rust SDK, `udp`: the repair of missing shreds takes less than half the instructions of 6.1.0, SHA-256 aside, and two thirds where the processor has no AVX2. It computes the missing shreds directly from the ones that arrived, with Lagrange's formula, where it inverted a matrix for each pattern of losses. The crate no longer depends on `reed-solomon-erasure`, which brought an old `lru` with an advisory. [Numbers](docs/performance.md#the-repair-itself).
 - Native `@validators-dao/solana-shreds-client` 2.2.0 adds `subscribeEntriesBinary`: like `subscribeEntries`, but the callback gets `{ slot, entries }` with the bytes in a `Uint8Array`, and nothing goes through JSON. `subscribeEntries` is unchanged.
 - Native `@validators-dao/solana-shreds-client` 2.2.0 and the source of the entry decoder are built with napi 3 and `@napi-rs/cli` 3. The functions, their types and what they return are the same. On a system without a binary (Alpine, Windows), the error keeps its code `MODULE_NOT_FOUND` and now names the systems that work. The Linux release binaries of the Shreds client are both built in the manylinux2014 containers.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.0.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6.0.0, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
@@ -26,6 +25,11 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
+
+## Rust SDK 6.2.0
+
+- `udp`: the repair of missing shreds takes less than half the instructions of 6.1.0, SHA-256 aside, and two thirds where the processor has no AVX2. It computes the missing shreds directly from the ones that arrived, with Lagrange's formula, where it inverted a matrix for each pattern of losses. The crate no longer depends on `reed-solomon-erasure`, which brought an old `lru` with an advisory. In time, a block whose shreds arrive out of order takes 2.1 ms instead of 2.9 ms. [Numbers](docs/performance.md#the-repair-itself).
+- The public API is that of 6.1.0, and nothing in your code has to change.
 
 ## Rust SDK 6.1.0
 
