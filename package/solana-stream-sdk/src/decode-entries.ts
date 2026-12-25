@@ -249,7 +249,7 @@ export const decodeEntries = (data: Uint8Array): DecodedEntry[] => {
   }
   // Not the Buffer that `data` can be: its `slice` does not copy.
   const reader = new Reader(
-    new Uint8Array(data.buffer, data.byteOffset, data.length),
+    new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
   )
   return reader.list(Number(reader.u64()), () => ({
     numHashes: Number(reader.u64()),

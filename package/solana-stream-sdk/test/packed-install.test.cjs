@@ -119,9 +119,15 @@ test('decodeEntries gives every message version the same shape, with indexes tha
     everyVersion()
   const [entry] = runModule(
     `
+    import assert from 'node:assert/strict'
     import { readFileSync } from 'node:fs'
     import { decodeEntries } from '@validators-dao/solana-stream-sdk'
-    const entries = decodeEntries(new Uint8Array(readFileSync(0)))
+    const bytes = readFileSync(0)
+    // A view of another kind has fewer elements than bytes. A zero makes the bytes even.
+    const words = new Uint8Array([...bytes, 0]).buffer
+    const count = Math.floor(words.byteLength / 2)
+    const entries = decodeEntries(new Uint16Array(words, 0, count))
+    assert.deepEqual(entries, decodeEntries(new Uint8Array(bytes)))
     console.log(JSON.stringify(entries, (_, value) =>
       value instanceof Uint8Array ? Buffer.from(value).toString('hex')
       : typeof value === 'bigint' ? value + 'n' : value))
