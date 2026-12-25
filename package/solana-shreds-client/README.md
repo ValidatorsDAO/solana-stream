@@ -131,6 +131,21 @@ const stream = new ShredsClient(endpoint).subscribeEntriesBinary(
 
 You can find comprehensive usage examples [here](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-ts).
 
+### Geyser streams
+
+From 2.3.0. `GeyserConnection` is what a later TypeScript SDK reads Yellowstone gRPC with. In an application, use `GeyserClient` of the SDK.
+
+A `read()` returns every update that has arrived since the last one, up to about 64 KiB, and does not wait for more. The official Node.js client goes from JavaScript to Rust and back for each update. For transactions, that takes many times longer than decoding them.
+
+```typescript
+const connection = await GeyserConnection.connect(endpoint, token)
+const stream = await connection.subscribe(request) // an encoded SubscribeRequest
+
+for (let batch; (batch = await stream.read()); ) {
+  // batch.updates has encoded updates, each with its length in front (u32, little-endian).
+}
+```
+
 ## Building for local development
 
 From the repository root, install the workspace packages and build for the
