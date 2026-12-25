@@ -39,9 +39,8 @@ pnpm i
 
 ```typescript
 import {
-  ShredsClient,
-  ShredsClientCommitmentLevel,
-  // decodeSolanaEntries,
+  // decodeEntries,
+  subscribeShreds,
 } from '@validators-dao/solana-stream-sdk'
 import 'dotenv/config'
 // import { logDecodedEntries } from '@/utils/logDecodedEntries'
@@ -50,46 +49,37 @@ import { receivedSlots, startLatencyCheck } from '@/utils/checkLatency'
 
 const endpoint = process.env.SHREDS_ENDPOINT!
 
-const client = new ShredsClient(endpoint)
+console.log('Connecting to:', endpoint)
 
-// The filter is experimental
-const request = {
-  accounts: {},
-  transactions: {},
-  slots: {},
-  commitment: ShredsClientCommitmentLevel.Processed,
-}
+subscribeShreds(endpoint, {
+  onEntries: ({
+    slot,
+    // entries,
+  }) => {
+    const receivedAt = new Date()
 
-const connect = () => {
-  console.log('Connecting to:', endpoint)
+    // You can decode entries as needed
+    // logDecodedEntries(decodeEntries(entries))
 
-  client.subscribeEntries(
-    JSON.stringify(request),
-    (_error: any, buffer: any) => {
-      const receivedAt = new Date()
-      if (buffer) {
-        const {
-          slot,
-          // entries
-        } = JSON.parse(buffer)
+    if (!receivedSlots.has(slot)) {
+      receivedSlots.set(slot, [{ receivedAt }])
+    } else {
+      receivedSlots.get(slot)!.push({ receivedAt })
+    }
+  },
+  // Shreds are not replayed: what was sent while the stream was down is lost.
+  onStatus: (status) => {
+    if (status.state === 'connected') return console.log('Connected')
+    const { reason, retryInMs } = status
+    console.warn(`Disconnected: ${reason}. Next attempt in ${retryInMs} ms`)
+  },
+  reconnect: true,
+})
 
-        // You can decode entries as needed
-        // const decodedEntries = decodeSolanaEntries(new Uint8Array(entries))
-        // logDecodedEntries(decodedEntries)
-
-        if (!receivedSlots.has(slot)) {
-          receivedSlots.set(slot, [{ receivedAt }])
-        } else {
-          receivedSlots.get(slot)!.push({ receivedAt })
-        }
-      }
-    },
-  )
-}
-
-connect()
 startLatencyCheck()
 ```
+
+The client subscribes again when the stream ends, cannot be opened or delivers nothing for 30 s. It needs SDK 4.2.0 or later.
 
 Make sure your `.env` file contains the correct `SHREDS_ENDPOINT` and `SOLANA_RPC_ENDPOINT` variable.
 

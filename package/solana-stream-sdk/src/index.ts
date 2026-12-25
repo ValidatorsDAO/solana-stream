@@ -43,27 +43,12 @@ export {
 } from './geyser-client'
 
 import { createRequire } from 'node:module'
-import { toDecodedEntries, type DecodedEntry } from './decode-entries'
 const require = createRequire(import.meta.url)
 const { decodeSolanaEntries } = require('@validators-dao/solana-entry-decoder')
 
 const { ShredsClient } = require('@validators-dao/solana-shreds-client')
 
-enum ShredsClientCommitmentLevel {
-  Processed = 'Processed',
-  Finalized = 'Finalized',
-  Confirmed = 'Confirmed',
-}
-
-/**
- * Decodes the `entries` bytes of a Shreds update.
- *
- * Every message version comes back in the same shape, and `programIdIndex` and `accounts`
- * index `accountKeys` directly. Throws when `data` is not an entry batch.
- */
-export const decodeEntries = (data: Uint8Array): DecodedEntry[] =>
-  toDecodedEntries(decodeSolanaEntries(data))
-
+export { decodeEntries } from './decode-entries'
 export type {
   DecodedAddressTableLookup,
   DecodedEntry,
@@ -73,7 +58,19 @@ export type {
   DecodedTransactionConfig,
 } from './decode-entries'
 
-export { decodeSolanaEntries, ShredsClient, ShredsClientCommitmentLevel }
+export { decodeSolanaEntries, ShredsClient }
+
+export {
+  ShredsClientCommitmentLevel,
+  subscribeShreds,
+} from './subscribe-shreds'
+export type {
+  ShredsRequest,
+  ShredsStatus,
+  ShredsSubscription,
+  ShredsUpdate,
+  SubscribeShredsOptions,
+} from './subscribe-shreds'
 
 export { classifyBlockMarker } from './block-marker'
 export type { BlockMarkerKind } from './block-marker'
