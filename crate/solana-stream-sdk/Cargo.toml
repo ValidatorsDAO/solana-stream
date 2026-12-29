@@ -23,7 +23,6 @@ default = []
 # RocksDB, OpenSSL or bzip2, and needs no [patch] or libclang. solana-rpc-client is for
 # block times (the SDK fetches no leader schedule); it uses reqwest with rustls.
 udp = [
-    "dep:bytes",
     "dep:chrono",
     "dep:solana-hash",
     "dep:solana-rpc-client",
@@ -35,11 +34,14 @@ udp = [
 # Tonic already builds both crates. Carry the minimum patched versions into
 # downstream lockfiles when applications update the SDK, without enabling features.
 h2 = { version = "0.4.21", default-features = false }
-rustls = { version = "0.23.47", default-features = false }
+rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+webpki-roots = "1.0.12"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 futures = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
-tonic = { workspace = true, features = ["tls-native-roots", "tls-webpki-roots"] }
+tonic = { workspace = true, features = ["tls-native-roots", "tls-webpki-roots", "zstd", "gzip"] }
 tonic-prost = { workspace = true }
 thiserror = { workspace = true }
 prost = { workspace = true }
@@ -52,7 +54,8 @@ url = { workspace = true }
 yellowstone-grpc-client = { workspace = true }
 yellowstone-grpc-proto = { workspace = true }
 dashmap = { workspace = true }
-bytes = { workspace = true, optional = true }
+bytes = { workspace = true }
+bs58 = { workspace = true }
 solana-entry = { workspace = true }
 solana-hash = { workspace = true, optional = true }
 solana-message = { workspace = true }

@@ -46,9 +46,9 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { decodeSolanaEntries } = require('@validators-dao/solana-entry-decoder')
 
-const { ShredsClient } = require('@validators-dao/solana-shreds-client')
+const { ShredsClient, ShredsQuicNativeClient } = require('@validators-dao/solana-shreds-client')
 
-export { decodeEntries } from './decode-entries'
+export { decodeEntries, decodeTransaction } from './decode-entries'
 export type {
   DecodedAddressTableLookup,
   DecodedEntry,
@@ -58,7 +58,13 @@ export type {
   DecodedTransactionConfig,
 } from './decode-entries'
 
-export { decodeSolanaEntries, ShredsClient }
+export { decodeSolanaEntries, ShredsClient, ShredsQuicNativeClient }
+
+export { shredsFilter, toShredsRequest } from './shreds-filter'
+export type {
+  ShredsFilterInput,
+  ShredsFilterShorthand,
+} from './shreds-filter'
 
 export {
   ShredsClientCommitmentLevel,
@@ -71,6 +77,14 @@ export type {
   ShredsUpdate,
   SubscribeShredsOptions,
 } from './subscribe-shreds'
+
+export { subscribeShredsQuic } from './subscribe-shreds-quic'
+export type {
+  ShredsQuicDelivery,
+  ShredsQuicTransactionUpdate,
+  ShredsQuicTxFormat,
+  SubscribeShredsQuicOptions,
+} from './subscribe-shreds-quic'
 
 export { classifyBlockMarker } from './block-marker'
 export type { BlockMarkerKind } from './block-marker'

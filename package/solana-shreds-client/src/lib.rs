@@ -15,23 +15,22 @@ use std::{
 };
 
 mod geyser;
+mod quic;
 mod request;
 
 /// Shreds never pause for long, so a longer silence means that the connection is gone.
-const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Delay before a new subscription. It doubles up to the maximum, and starts over once a
 /// stream stayed open for longer than that.
-const RETRY_MIN: Duration = Duration::from_millis(200);
-const RETRY_MAX: Duration = Duration::from_secs(10);
+pub(crate) const RETRY_MIN: Duration = Duration::from_millis(200);
+pub(crate) const RETRY_MAX: Duration = Duration::from_secs(10);
 
-fn install_rustls_provider() {
+pub(crate) fn install_rustls_provider() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         // Rustls 0.23 requires an explicit crypto provider; use ring-based default.
-        rustls::crypto::ring::default_provider()
-            .install_default()
-            .expect("install rustls default crypto provider");
+        let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
 
@@ -59,7 +58,7 @@ pub struct ShredsStreamStatus {
 /// An open subscription.
 #[napi]
 pub struct ShredsStream {
-    task: AbortHandle,
+    pub(crate) task: AbortHandle,
 }
 
 #[napi]
@@ -85,7 +84,7 @@ pub struct ShredsUpdate {
 /// lends the memory of Rust instead. A worker thread that ends with messages in the queue
 /// cannot take a loan any more, and napi 3.18 then never frees them.
 #[derive(Default)]
-pub struct Bytes(Vec<u8>);
+pub struct Bytes(pub(crate) Vec<u8>);
 
 impl TypeName for Bytes {
     fn type_name() -> &'static str {
@@ -111,12 +110,12 @@ enum EntriesCallback {
     Binary(ThreadsafeFunction<ShredsUpdate>),
 }
 /// Called as `(status)`.
-type StatusCallback =
+pub(crate) type StatusCallback =
     ThreadsafeFunction<ShredsStreamStatus, Unknown<'static>, ShredsStreamStatus, Status, false>;
 
 /// Node.js aborts the process when a thread-safe function is made of anything but a function,
 /// for example of the options in the wrong place.
-fn check_function<T, R>(callback: &Function<'_, T, R>, name: &str) -> Result<()>
+pub(crate) fn check_function<T, R>(callback: &Function<'_, T, R>, name: &str) -> Result<()>
 where
     T: napi::bindgen_prelude::JsValuesTupleIntoVec,
 {
@@ -256,7 +255,7 @@ struct Stream {
 }
 
 /// The error with its causes: "transport error" alone does not say what went wrong.
-fn describe(error: &dyn std::error::Error) -> String {
+pub(crate) fn describe(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {

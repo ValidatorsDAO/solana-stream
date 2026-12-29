@@ -32,15 +32,20 @@ pub mod shredstream_proto {
 pub use block_marker::{
     classify_block_marker, decode_block_component, BlockComponentPayload, BlockMarkerKind,
 };
-pub use entries::decode_entries;
+pub use entries::{decode_entries, decode_transaction};
 pub use error::SolanaStreamError;
 // `BlockComponentPayload::BlockMarker` exposes `solana_entry` types such as
 // `VersionedBlockMarker`; re-export the crate so they need no extra dependency.
 pub use solana_entry;
 pub use solana_entry::entry::Entry;
 pub use solana_transaction::versioned::VersionedTransaction;
-// Re-export shredstream client
-pub use shredstream::ShredstreamClient;
+// Re-export shredstream gRPC, QUIC, and unified filter builders
+pub use shredstream::{
+    ShredsFilter, ShredsQuicBuilder, ShredsQuicClient, ShredsQuicDelivery,
+    ShredsQuicEndpointBuilder, ShredsQuicError, ShredsQuicSubscribeAck, ShredsQuicSubscription,
+    ShredsQuicTransaction, ShredsQuicTxFormat, ShredsTxFilter, ShredstreamClient, SHREDS_QUIC_ALPN,
+    SHREDS_QUIC_DEFAULT_PORT,
+};
 pub use transport::{
     tune_geyser_grpc_builder, tune_grpc_endpoint, HIGH_THROUGHPUT_GRPC_WINDOW_BYTES,
 };

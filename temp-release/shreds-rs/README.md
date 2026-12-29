@@ -69,13 +69,8 @@ SOLANA_RPC_ENDPOINT="https://edge.erpc.global?api-key=YOUR_API_KEY"
 ## Usage
 
 ```rust
-    // The filter is experimental
-    let request = ShredstreamClient::create_entries_request_for_accounts(
-        vec![],
-        vec![],
-        vec![],
-        Some(CommitmentLevel::Processed),
-    );
+    // Pass filters via `create_entries_request_for_transactions` or use an empty request for the full stream
+    let request = ShredstreamClient::create_empty_entries_request();
 
     run_shreds_stream(&endpoint, request, IDLE_TIMEOUT, |data| async move {
         println!("slot {}", data.slot);
@@ -119,15 +114,11 @@ Slot 349218154, Entry #1
 📊 Average Latency (last 420 entries): 664.33 ms
 ```
 
-## ⚠️ Experimental Filtering Feature Notice
+## Server-Side Filtering
 
-The filtering functionality provided by this SDK is currently experimental. Occasionally, data may not be fully available, and filters may not be applied correctly.
+Use `ShredstreamClient::create_entries_request_for_transactions` (with `vote: Some(false)`, `account_include`, `account_exclude`, or `account_required`) to filter entries on the server before delivery. Because Shreds arrive before execution, keep commitment at `CommitmentLevel::Processed` (or `None`).
 
-If you encounter such cases, please report them by opening an issue at: https://github.com/ValidatorsDAO/solana-stream/issues
-
-Your feedback greatly assists our debugging efforts and overall improvement of this feature.
-
-Other reports and suggestions are also highly appreciated.
+Report SDK issues or suggestions at: https://github.com/ValidatorsDAO/solana-stream/issues
 
 For ERPC account or endpoint support, use the support section of the [ERPC Web Dashboard](https://dashboard.erpc.global/en).
 

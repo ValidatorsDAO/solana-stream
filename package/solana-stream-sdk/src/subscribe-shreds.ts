@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { type ShredsFilterInput, toShredsRequest } from './shreds-filter'
 
 const { ShredsClient } = createRequire(import.meta.url)(
   '@validators-dao/solana-shreds-client',
@@ -10,7 +11,7 @@ export enum ShredsClientCommitmentLevel {
   Confirmed = 'Confirmed',
 }
 
-/** Filters are experimental: leave them out, or check that nothing is missing. */
+/** Server-side subscription filter for `SubscribeEntries` (`Processed` pre-execution stream). */
 export interface ShredsRequest {
   accounts?: Record<
     string,
@@ -24,8 +25,10 @@ export interface ShredsRequest {
   transactions?: Record<
     string,
     {
+      vote?: boolean
       accountInclude?: string[]
       accountExclude?: string[]
+      signature?: string
       accountRequired?: string[]
     }
   >
@@ -53,7 +56,13 @@ export type ShredsStatus =
     }
 
 export interface SubscribeShredsOptions {
+  /** Raw `SubscribeEntriesRequest` object. */
   request?: ShredsRequest
+  /**
+   * Ergonomic filter shorthand (e.g. `{ excludeVotes: true, accountInclude: [...] }` or
+   * `shredsFilter.forAccounts([...])`). Takes precedence over `request` when set.
+   */
+  filter?: ShredsFilterInput
   onEntries: (update: ShredsUpdate) => void
   /**
    * Has a queue of its own: a status can arrive before or after the entries around it.
@@ -84,16 +93,19 @@ export interface ShredsSubscription {
 export const subscribeShreds = (
   endpoint: string,
   {
-    request = {},
+    request,
+    filter,
     onEntries,
     onStatus,
     reconnect,
     idleTimeoutMs,
   }: SubscribeShredsOptions,
-): ShredsSubscription =>
-  new ShredsClient(endpoint).subscribeEntriesBinary(
-    JSON.stringify(request),
+): ShredsSubscription => {
+  const effectiveRequest = filter !== undefined ? toShredsRequest(filter) : (request ?? {})
+  return new ShredsClient(endpoint).subscribeEntriesBinary(
+    JSON.stringify(effectiveRequest),
     (_error: null, update: ShredsUpdate) => onEntries(update),
     onStatus,
     { reconnect, idleTimeoutMs },
   )
+}

@@ -6,7 +6,7 @@ const http2 = require('node:http2')
 const { resolve } = require('node:path')
 const { after, test } = require('node:test')
 
-const { ShredsClient } = require(
+const { ShredsClient, ShredsQuicNativeClient } = require(
   resolve(process.env.SHREDS_CLIENT_BINDING ?? `${__dirname}/../dist`),
 )
 
@@ -197,4 +197,36 @@ test('close() ends the subscription and does not reconnect', async (t) => {
   await new Promise((resolve) => setTimeout(resolve, 500))
   assert.equal(subscriptions, 1)
   assert.deepEqual(statuses, [connected])
+})
+
+test('ShredsQuicNativeClient validates arguments and reports unreachable QUIC endpoints via onStatus', async (t) => {
+  const quic = new ShredsQuicNativeClient('127.0.0.1:1')
+  assert.throws(
+    () => quic.subscribeTransactionsBinary('', { reconnect: true }),
+    /onReceiveCallback must be a function/,
+  )
+  assert.throws(
+    () =>
+      quic.subscribeTransactionsBinary('', () => {}, null, {
+        pinnedEd25519PubkeyHex: 'zz',
+      }),
+    /pinnedEd25519PubkeyHex must be exactly 64 hex characters/,
+  )
+
+  const statuses = []
+  await new Promise((resolve) => {
+    const stream = quic.subscribeTransactionsBinary(
+      JSON.stringify({ transactions: { nonVote: { vote: false } } }),
+      () => {},
+      (status) => {
+        statuses.push(status)
+        if (status.state === 'disconnected') resolve()
+      },
+      { connectTimeoutMs: 250 },
+    )
+    t.after(() => stream.close())
+  })
+  assert.equal(statuses.length, 1)
+  assert.equal(statuses[0].state, 'disconnected')
+  assert.equal(statuses[0].retryInMs, undefined)
 })

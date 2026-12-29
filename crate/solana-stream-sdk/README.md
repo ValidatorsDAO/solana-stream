@@ -321,32 +321,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### Custom Subscription Request
+### Custom Subscription Request (Server-Side Filtered Shreds gRPC & Shreds QUIC)
 
-> Note: gRPC-side filters are currently disabled. Send empty filter maps and handle filtering downstream (or use the UDP shreds pipeline for filtered workloads).
+`ShredsFilter` builds pre-execution server-side filters shared across both **Shredstream gRPC** (`ShredstreamClient`) and **Shreds QUIC** (`ShredsQuicClient`, `1 tx = 1 QUIC Datagram` with `0 ms` Head-of-Line blocking):
 
 ```rust
-use solana_stream_sdk::{
-    CommitmentLevel, SubscribeEntriesRequest, SubscribeRequestFilterAccounts,
-    SubscribeRequestFilterSlots, SubscribeRequestFilterTransactions, ShredstreamClient
-};
-use std::collections::HashMap;
+use solana_stream_sdk::{ShredsFilter, ShredsQuicClient, ShredstreamClient};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut client = ShredstreamClient::connect("http://shreds-ams6-1.erpc.global").await?;
+    // Unified filter builder: exclude Vote transactions and match target program(s)
+    let filter = ShredsFilter::for_accounts(["6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"]);
+    // Or exclude consensus votes network-wide: `let filter = ShredsFilter::non_vote();`
 
-    let request = SubscribeEntriesRequest {
-        accounts: HashMap::new(),
-        transactions: HashMap::new(),
-        slots: HashMap::new(),
-        commitment: Some(CommitmentLevel::Confirmed as i32),
-    };
+    // Option A — Shredstream gRPC (`SubscribeEntries`, automatic zstd decompression):
+    let mut grpc = ShredstreamClient::connect("http://shreds-ams6-1.erpc.global").await?;
+    let mut entries = grpc.subscribe_with_filter(filter.clone()).await?;
+    if let Some(entry) = entries.message().await? {
+        println!("gRPC slot={} bytes={}", entry.slot, entry.entries.len());
+    }
 
-    let mut stream = client.subscribe_entries(request).await?;
-
-    while let Some(entry) = stream.message().await? {
-        println!("Slot: {}, Entry data: {} bytes", entry.slot, entry.entries.len());
+    // Option B — Shreds QUIC (`erpc-shreds-quic-v1`, 0 ms HOL blocking per transaction):
+    let mut quic = ShredsQuicClient::connect_with_filter("shreds-ams6-1.erpc.global:443", filter).await?;
+    while let Some(tx) = quic.next().await? {
+        let decoded = tx.decode()?;
+        println!(
+            "QUIC slot={} sig={:?} instructions={}",
+            tx.slot,
+            tx.signature_bs58(),
+            decoded.message.instructions().len()
+        );
     }
 
     Ok(())
@@ -354,8 +358,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ### Custom Subscription Request (Geyser gRPC)
-
-> Note: gRPC-side filters are currently disabled. Send empty filter maps and handle filtering downstream (or use the UDP shreds pipeline for filtered workloads).
 
 ```rust
 use solana_stream_sdk::{
@@ -496,15 +498,12 @@ For convenience, the following types are re-exported:
 - Rust 1.99.1 or later
 - Tokio runtime for async operations
 
-## ⚠️ Experimental Filtering Feature Notice
+## Server-Side Filtering Scope
 
-Filtering remains experimental. Geyser gRPC-side filters are not usable right now—requests should send empty filter maps. For workloads that need filtering, prefer the UDP shreds path. Occasionally, data may not be fully available, and filters may not be applied correctly.
+- **Shreds gRPC (`SubscribeEntries`):** Supports pre-execution server-side transaction filtering (`vote`, `account_include`, `account_exclude`, `account_required`, `signature`) and static `accounts.account` matching at `CommitmentLevel::Processed` (or `None`). Because Shreds arrive before execution, `Confirmed` / `Finalized` commitment and post-execution filters (`failed`, account `memcmp`/`datasize`/`lamports`) are not applicable on Shreds gRPC.
+- **Geyser gRPC (`Subscribe`):** Supports full post-execution account, transaction, block, and slot filtering across `Processed`, `Confirmed`, and `Finalized` commitment levels.
 
-If you encounter such cases, please report them by opening an issue at: https://github.com/ValidatorsDAO/solana-stream/issues
-
-Your feedback greatly assists our debugging efforts and overall improvement of this feature.
-
-Other reports and suggestions are also highly appreciated.
+Report SDK issues or suggestions at: https://github.com/ValidatorsDAO/solana-stream/issues
 
 For ERPC account or endpoint support, use the support section of the [ERPC Web Dashboard](https://dashboard.erpc.global/en).
 

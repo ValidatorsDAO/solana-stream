@@ -83,15 +83,9 @@ The client subscribes again when the stream ends, cannot be opened or delivers n
 
 Make sure your `.env` file contains the correct `SHREDS_ENDPOINT` and `SOLANA_RPC_ENDPOINT` variable.
 
-## ⚠️ Experimental Filtering Feature Notice
+## Server-Side Filtering
 
-The filtering functionality provided by this SDK is currently experimental. Occasionally, data may not be fully available, and filters may not be applied correctly.
-
-If you encounter such cases, please report them by opening an issue at: https://github.com/ValidatorsDAO/solana-stream/issues
-
-Your feedback greatly assists our debugging efforts and overall improvement of this feature.
-
-Other reports and suggestions are also highly appreciated.
+Pass `request: { transactions: { target: { accountInclude: [...], accountExclude: ['Vote111111111111111111111111111111111111111'] } } }` (and `idleTimeoutMs: 0` for low-frequency addresses) in `subscribeShreds` to filter entries on the load balancer before delivery.
 
 ## Support
 
