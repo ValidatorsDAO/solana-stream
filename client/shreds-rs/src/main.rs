@@ -1,6 +1,6 @@
 use blocktime::prepare_log_message;
 use chrono::{DateTime, Utc};
-use solana_stream_sdk::{CommitmentLevel, ShredstreamClient};
+use solana_stream_sdk::ShredstreamClient;
 use std::collections::HashMap;
 use std::env;
 use std::sync::Arc;
@@ -17,13 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = env::var("SHREDS_ENDPOINT")
         .unwrap_or_else(|_| "http://shreds-ams6-1.erpc.global".to_string());
 
-    // The filter is experimental
-    let request = ShredstreamClient::create_entries_request_for_accounts(
-        vec![],
-        vec![],
-        vec![],
-        Some(CommitmentLevel::Processed),
-    );
+    let request = ShredstreamClient::create_empty_entries_request();
 
     let transactions_by_slot = Arc::new(Mutex::new(
         HashMap::<u64, Vec<(String, DateTime<Utc>)>>::new(),

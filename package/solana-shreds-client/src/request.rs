@@ -46,9 +46,13 @@ pub struct SimpleFilterAccounts {
 #[serde(rename_all = "camelCase")]
 pub struct SimpleFilterTransactions {
     #[serde(default)]
+    pub vote: Option<bool>,
+    #[serde(default)]
     pub account_include: Vec<String>,
     #[serde(default)]
     pub account_exclude: Vec<String>,
+    #[serde(default)]
+    pub signature: Option<String>,
     #[serde(default)]
     pub account_required: Vec<String>,
 }
@@ -106,8 +110,10 @@ pub fn parse(json: &str) -> Result<SubscribeEntriesRequest> {
                 (
                     key,
                     SubscribeRequestFilterTransactions {
+                        vote: value.vote,
                         account_include: value.account_include,
                         account_exclude: value.account_exclude,
+                        signature: value.signature,
                         account_required: value.account_required,
                     },
                 )

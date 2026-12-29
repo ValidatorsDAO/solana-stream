@@ -57,9 +57,11 @@ export interface DecodedEntry {
 /** Reads the wire format of the ledger. Throws at the end of the data. */
 class Reader {
   private at = 0
+  private readonly data: Uint8Array
   private readonly view: DataView
 
-  constructor(private readonly data: Uint8Array) {
+  constructor(data: Uint8Array) {
+    this.data = data
     this.view = new DataView(data.buffer, data.byteOffset, data.length)
   }
 
@@ -77,6 +79,10 @@ class Reader {
     const start = this.skip(1)
     this.at = start
     return this.data[start]
+  }
+
+  done(): boolean {
+    return this.at === this.data.length
   }
 
   u8(): number {
@@ -258,4 +264,22 @@ export const decodeEntries = (data: Uint8Array): DecodedEntry[] => {
       readTransaction(reader),
     ),
   }))
+}
+
+/**
+ * Decodes a single raw Solana transaction (`Legacy`, `V0`, or SIMD-0385 `V1`),
+ * such as `rawTx` delivered by `subscribeShredsQuic`.
+ */
+export const decodeTransaction = (data: Uint8Array): DecodedTransaction => {
+  if (!ArrayBuffer.isView(data)) {
+    throw new TypeError('decodeTransaction takes a Uint8Array')
+  }
+  const reader = new Reader(
+    new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+  )
+  const tx = readTransaction(reader)
+  if (!reader.done()) {
+    throw new Error('Trailing bytes after serialized transaction')
+  }
+  return tx
 }

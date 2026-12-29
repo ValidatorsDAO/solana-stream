@@ -279,13 +279,16 @@ If you keep `decodeSolanaEntries`, skip the first element of these lists in what
 
 ### Shredstream Client
 
-- `subscribeShreds(endpoint, options)`: Streams entries from a shreds endpoint, with a status callback, reconnecting and `close()`. Types: `SubscribeShredsOptions`, `ShredsRequest`, `ShredsUpdate`, `ShredsStatus`, `ShredsSubscription`.
+- `subscribeShreds(endpoint, options)`: Streams entries from a Shredstream gRPC endpoint (with automatic `zstd` / `gzip` decompression), ergonomic `filter` support, status callbacks, reconnecting and `close()`. Types: `SubscribeShredsOptions`, `ShredsRequest`, `ShredsUpdate`, `ShredsStatus`, `ShredsSubscription`.
+- `subscribeShredsQuic(endpoint, options)`: Streams server-filtered transactions over ERPC Shreds QUIC (`erpc-shreds-quic-v1`, `1 tx = 1 QUIC Datagram`, `0 ms` Head-of-Line blocking). Types: `SubscribeShredsQuicOptions`, `ShredsQuicTransactionUpdate`, `ShredsQuicTxFormat`, `ShredsQuicDelivery`.
+- `shredsFilter` / `toShredsRequest`: Ergonomic server-side filter builders (`shredsFilter.nonVote()`, `shredsFilter.forAccounts([...])`, `shredsFilter.transactions({...})`) shared across `subscribeShreds` and `subscribeShredsQuic`. Types: `ShredsFilterInput`, `ShredsFilterShorthand`.
 - `ShredsClient`: The native client, untyped. Its callback gets the update as a JSON string.
 - `ShredsClientCommitmentLevel`: Solana commitment levels (e.g., processed, confirmed, finalized).
 
 ### Utility Exports
 
 - `decodeEntries(data)`: Decodes raw Solana shred entry data into typed `DecodedEntry` objects.
+- `decodeTransaction(rawTx)`: Decodes a single raw transaction (such as `tx.rawTx` from `subscribeShredsQuic`) into a typed `DecodedTransaction` (`legacy`, `v0`, or `v1`).
 - `decodeSolanaEntries`: The native decoder's own output, untyped. Its lists can start with their encoded length ([above](#decoding-entries)).
 - `classifyBlockMarker(payload)`: Returns the Alpenglow block marker kind (`'BlockFooter'`, `'BlockHeader'`, `'UpdateParent'`, `'GenesisCertificate'`, `'Unknown'`) of a raw `entries` payload, or `null` for an entry batch. Call it before `decodeEntries`, which decodes a marker as an empty list.
 
@@ -296,15 +299,47 @@ If you keep `decodeSolanaEntries`, skip the first element of these lists in what
 - `@validators-dao/solana-entry-decoder`: Utility for decoding Solana shred entries.
 - `@validators-dao/solana-shreds-client`: Solana Shreds Client for Scale. (NAPI-RS)
 
-## ⚠️ Experimental Filtering Feature Notice
+## Server-Side Filtering & Shreds QUIC
 
-The filtering functionality provided by this SDK is currently experimental. Occasionally, data may not be fully available, and filters may not be applied correctly.
+Both `subscribeShreds` (gRPC) and `subscribeShredsQuic` (QUIC Datagrams, `0 ms` Head-of-Line blocking) accept ergonomic `filter` options or `shredsFilter` helpers to filter transactions on the load balancer before delivery:
 
-If you encounter such cases, please report them by opening an issue at: https://github.com/ValidatorsDAO/solana-stream/issues
+```typescript
+import {
+  bs58,
+  decodeEntries,
+  decodeTransaction,
+  shredsFilter,
+  subscribeShreds,
+  subscribeShredsQuic,
+} from '@validators-dao/solana-stream-sdk'
 
-Your feedback greatly assists our debugging efforts and overall improvement of this feature.
+const PUMP = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'
 
-Other reports and suggestions are also highly appreciated.
+// 1. Shredstream gRPC with server-side program filter + Vote exclusion:
+const grpcSub = subscribeShreds('http://shreds-ams6-1.erpc.global', {
+  filter: shredsFilter.forAccounts([PUMP]), // or `shredsFilter.nonVote()`
+  reconnect: true,
+  idleTimeoutMs: 0,
+  onEntries: ({ slot, entries }) => {
+    for (const entry of decodeEntries(entries)) {
+      console.log('gRPC slot:', slot, 'txs:', entry.transactions.length)
+    }
+  },
+})
+
+// 2. Shreds QUIC (`1 tx = 1 UDP QUIC Datagram`, 0 ms HOL blocking):
+const quicSub = subscribeShredsQuic('shreds-ams6-1.erpc.global:443', {
+  filter: { excludeVotes: true, accountInclude: [PUMP] },
+  reconnect: true,
+  idleTimeoutMs: 0,
+  onTransaction: (tx) => {
+    const decoded = decodeTransaction(tx.rawTx)
+    console.log('QUIC slot:', tx.slot, 'sig:', bs58.encode(decoded.signatures[0]))
+  },
+})
+```
+
+Raise `idleTimeoutMs` or set `idleTimeoutMs: 0` when watching low-frequency addresses. Because Shreds arrive before execution, `commitment` must be omitted or `'Processed'`; check post-execution `meta.err` via Geyser gRPC when needed.
 
 ## Repository
 
