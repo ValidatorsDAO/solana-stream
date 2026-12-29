@@ -82,7 +82,7 @@ impl ShredsQuicNativeClient {
     /// Subscribes to server-filtered Shreds QUIC transactions (`1 tx = 1 QUIC Datagram`,
     /// with oversized transactions arriving via dedicated unidirectional streams).
     ///
-    /// Pass an empty string `""` as `request_json` to keep the server's default non-vote filter,
+    /// Pass an empty string `""` as `request_json` to use the server's default stream settings,
     /// or pass a JSON-serialized `ShredsRequest` for explicit server-side filtering.
     #[napi]
     pub fn subscribe_transactions_binary(

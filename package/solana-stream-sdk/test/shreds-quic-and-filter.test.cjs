@@ -44,8 +44,18 @@ test('shredsFilter builders and toShredsRequest produce canonical SubscribeEntri
     },
   )
 
-  // Geyser-compatible `vote` field passes through when explicitly provided, and stays omitted otherwise:
+  // Geyser-compatible `vote` field passes through when explicitly provided (alone or combined), and stays omitted otherwise:
   assert.deepEqual(toShredsRequest({}), {})
+  assert.deepEqual(
+    toShredsRequest({ vote: false }),
+    {
+      transactions: {
+        default: {
+          vote: false,
+        },
+      },
+    },
+  )
   assert.deepEqual(
     toShredsRequest({ vote: false, accountInclude: [PUMP] }),
     {
@@ -63,6 +73,16 @@ test('shredsFilter builders and toShredsRequest produce canonical SubscribeEntri
     {
       transactions: {
         default: {
+          accountInclude: [PUMP],
+        },
+      },
+    },
+  )
+  assert.deepEqual(
+    shredsFilter.transactions({ accountInclude: [PUMP] }, 'pump'),
+    {
+      transactions: {
+        pump: {
           accountInclude: [PUMP],
         },
       },
