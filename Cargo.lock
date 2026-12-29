@@ -7551,6 +7551,7 @@ dependencies = [
 name = "solana-stream-sdk"
 version = "6.2.0"
 dependencies = [
+ "bs58",
  "bytes",
  "chrono",
  "dashmap",
@@ -7563,7 +7564,9 @@ dependencies = [
  "prost",
  "prost-types",
  "protobuf-src",
+ "quinn",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_jsonc",
  "solana-entry",
@@ -7588,6 +7591,7 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "url",
+ "webpki-roots",
  "wincode",
  "yellowstone-grpc-client",
  "yellowstone-grpc-proto",
