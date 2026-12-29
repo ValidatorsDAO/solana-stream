@@ -5,8 +5,18 @@ import type { ShredsRequest } from './subscribe-shreds'
  * and `subscribeShredsQuic` (QUIC).
  */
 export interface ShredsFilterShorthand {
-  /** Exclude consensus `Vote1111...` transactions on the server (`vote: false`). */
+  /**
+   * Exclude consensus `Vote1111...` transactions on the server (`vote: false`).
+   * Passing `false` leaves `vote` unset so both non-vote and vote transactions are allowed
+   * (on `subscribeShredsQuic`, passing `{ excludeVotes: false }` disables the server's default
+   * vote stripping and streams all transactions).
+   */
   excludeVotes?: boolean
+  /**
+   * Explicit protobuf `SubscribeRequestFilterTransactions.vote` value (`false` = non-vote only,
+   * `true` = consensus vote transactions only). Takes precedence over `excludeVotes` when set.
+   */
+  vote?: boolean
   /** Match transactions touching ANY listed base58 address (`OR`). */
   accountInclude?: string[]
   /** Drop transactions touching ANY listed base58 address (`NOT`). */
@@ -26,6 +36,7 @@ const isRawShredsRequest = (input: ShredsFilterInput): input is ShredsRequest =>
   const candidate = input as Record<string, unknown>
   if (
     'excludeVotes' in candidate ||
+    'vote' in candidate ||
     'accountInclude' in candidate ||
     'accountExclude' in candidate ||
     'accountRequired' in candidate ||
@@ -39,6 +50,38 @@ const isRawShredsRequest = (input: ShredsFilterInput): input is ShredsRequest =>
   return true
 }
 
+const buildTransactionClause = (
+  clause: Omit<ShredsFilterShorthand, 'accounts'>,
+): NonNullable<ShredsRequest['transactions']>[string] | undefined => {
+  const resolvedVote =
+    clause.vote !== undefined
+      ? clause.vote
+      : clause.excludeVotes === true
+        ? false
+        : undefined
+  const hasPredicate =
+    resolvedVote !== undefined ||
+    Boolean(clause.accountInclude && clause.accountInclude.length > 0) ||
+    Boolean(clause.accountExclude && clause.accountExclude.length > 0) ||
+    Boolean(clause.accountRequired && clause.accountRequired.length > 0) ||
+    clause.signature !== undefined
+
+  if (!hasPredicate) return undefined
+  return {
+    ...(resolvedVote !== undefined ? { vote: resolvedVote } : {}),
+    ...(clause.accountInclude && clause.accountInclude.length > 0
+      ? { accountInclude: [...clause.accountInclude] }
+      : {}),
+    ...(clause.accountExclude && clause.accountExclude.length > 0
+      ? { accountExclude: [...clause.accountExclude] }
+      : {}),
+    ...(clause.accountRequired && clause.accountRequired.length > 0
+      ? { accountRequired: [...clause.accountRequired] }
+      : {}),
+    ...(clause.signature !== undefined ? { signature: clause.signature } : {}),
+  }
+}
+
 /** Normalizes a `ShredsFilterInput` into a wire-ready `ShredsRequest`. */
 export const toShredsRequest = (input?: ShredsFilterInput): ShredsRequest => {
   if (!input) return {}
@@ -50,24 +93,10 @@ export const toShredsRequest = (input?: ShredsFilterInput): ShredsRequest => {
       default: { account: [...input.accounts] },
     }
   }
-  const hasTxClause =
-    input.excludeVotes !== undefined ||
-    (input.accountInclude && input.accountInclude.length > 0) ||
-    (input.accountExclude && input.accountExclude.length > 0) ||
-    (input.accountRequired && input.accountRequired.length > 0) ||
-    input.signature !== undefined
-
-  if (hasTxClause) {
+  const txClause = buildTransactionClause(input)
+  if (txClause) {
     request.transactions = {
-      default: {
-        ...(input.excludeVotes !== undefined
-          ? { vote: !input.excludeVotes }
-          : {}),
-        ...(input.accountInclude ? { accountInclude: [...input.accountInclude] } : {}),
-        ...(input.accountExclude ? { accountExclude: [...input.accountExclude] } : {}),
-        ...(input.accountRequired ? { accountRequired: [...input.accountRequired] } : {}),
-        ...(input.signature !== undefined ? { signature: input.signature } : {}),
-      },
+      default: txClause,
     }
   }
   return request
@@ -112,30 +141,16 @@ export const shredsFilter = {
     }
   },
 
-  /** Builds a named transaction filter clause. */
+  /** Builds a named transaction filter clause (returns `{}` when no active predicate is set). */
   transactions(
     clause: Omit<ShredsFilterShorthand, 'accounts'>,
     name = 'default',
   ): ShredsRequest {
+    const built = buildTransactionClause(clause)
+    if (!built) return {}
     return {
       transactions: {
-        [name]: {
-          ...(clause.excludeVotes !== undefined
-            ? { vote: !clause.excludeVotes }
-            : {}),
-          ...(clause.accountInclude
-            ? { accountInclude: [...clause.accountInclude] }
-            : {}),
-          ...(clause.accountExclude
-            ? { accountExclude: [...clause.accountExclude] }
-            : {}),
-          ...(clause.accountRequired
-            ? { accountRequired: [...clause.accountRequired] }
-            : {}),
-          ...(clause.signature !== undefined
-            ? { signature: clause.signature }
-            : {}),
-        },
+        [name]: built,
       },
     }
   },

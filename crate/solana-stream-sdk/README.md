@@ -416,14 +416,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### `ShredstreamClient`
 
-The main client for connecting to the Shredstream services.
+The main client for connecting to the Shredstream gRPC service (with automatic `zstd` and `gzip` response decompression).
 
 #### Methods
 
 - `connect(endpoint: impl AsRef<str>) -> Result<Self>` – Connect to a Shredstream endpoint and initialize the client.
 - `subscribe_entries(&mut self, request: SubscribeEntriesRequest) -> Result<impl Stream>` – Subscribe to real-time Solana entries.
+- `subscribe_with_filter(&mut self, filter: impl Into<SubscribeEntriesRequest>) -> Result<impl Stream>` – Subscribe using an ergonomic `ShredsFilter` or `SubscribeEntriesRequest`.
 - `create_entries_request_for_account(account: impl AsRef<str>, commitment: Option<CommitmentLevel>) -> SubscribeEntriesRequest` – Helper to create account-specific subscription requests.
+- `create_entries_request_for_accounts(accounts: Vec<String>, owners: Vec<String>, commitment: Option<CommitmentLevel>) -> SubscribeEntriesRequest` – Helper to create multi-account subscription requests.
 - `create_empty_entries_request() -> SubscribeEntriesRequest` – Create an empty request for further customization.
+
+### `ShredsQuicClient` & `ShredsFilter`
+
+Client for **ERPC Shreds QUIC** (`erpc-shreds-quic-v1`, `1 tx = 1 QUIC Datagram` with `0 ms` Head-of-Line blocking and unidirectional stream spill for oversized transactions) and shared server-side filter builders.
+
+- `ShredsQuicClient::connect(endpoint: impl AsRef<str>) -> Result<Self>` – Connect to a Shreds QUIC endpoint with default server-side Vote exclusion.
+- `ShredsQuicClient::connect_with_filter(endpoint: impl AsRef<str>, filter: impl Into<SubscribeEntriesRequest>) -> Result<Self>` – Connect to a Shreds QUIC endpoint with an explicit server-side filter.
+- `ShredsQuicClient::connect_with_config(config: ShredsQuicConfig) -> Result<Self>` – Connect with custom timeouts, token, SNI, or pinned Ed25519 certificate settings.
+- `ShredsFilter::{new, non_vote, for_accounts}` – Build pre-execution server-side transaction and static account filters shared across `ShredstreamClient` and `ShredsQuicClient`.
+- `decode_entries(&[u8])` / `decode_transaction(&[u8])` – Decode full entry batches or a single raw transaction (`ShredsQuicTransaction::decode()`).
 
 ### `GeyserGrpcClient`
 

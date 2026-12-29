@@ -55,6 +55,49 @@ test('shredsFilter builders and toShredsRequest produce canonical SubscribeEntri
     transactions: { custom: { vote: false, accountExclude: [VOTE] } },
   }
   assert.deepEqual(toShredsRequest(raw), raw)
+
+  // `excludeVotes: false` must NOT invert into `vote: true` (vote-only), whether standalone
+  // (e.g. disabling QUIC's default vote stripping with `{}`) or combined with `accountInclude`.
+  assert.deepEqual(toShredsRequest({ excludeVotes: false }), {})
+  assert.equal(JSON.stringify(toShredsRequest({ excludeVotes: false })), '{}')
+  assert.deepEqual(
+    toShredsRequest({ excludeVotes: false, accountInclude: [PUMP] }),
+    {
+      transactions: {
+        default: {
+          accountInclude: [PUMP],
+        },
+      },
+    },
+  )
+  assert.deepEqual(
+    shredsFilter.forAccounts([PUMP], { excludeVotes: false }),
+    {
+      transactions: {
+        target: {
+          accountInclude: [PUMP],
+        },
+      },
+    },
+  )
+  assert.deepEqual(shredsFilter.transactions({ excludeVotes: false }), {})
+  assert.deepEqual(
+    shredsFilter.transactions({ excludeVotes: false, accountInclude: [PUMP] }),
+    {
+      transactions: {
+        default: {
+          accountInclude: [PUMP],
+        },
+      },
+    },
+  )
+  assert.deepEqual(shredsFilter.transactions({ vote: true }, 'votesOnly'), {
+    transactions: {
+      votesOnly: {
+        vote: true,
+      },
+    },
+  })
 })
 
 test('decodeTransaction decodes single Legacy raw transactions matching decodeEntries', async () => {

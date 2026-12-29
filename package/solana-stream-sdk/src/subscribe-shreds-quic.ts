@@ -6,9 +6,21 @@ import type {
   ShredsSubscription,
 } from './subscribe-shreds'
 
-const { ShredsQuicNativeClient } = createRequire(import.meta.url)(
+const nativeShreds = createRequire(import.meta.url)(
   '@validators-dao/solana-shreds-client',
-)
+) as {
+  ShredsQuicNativeClient?: new (endpoint: string) => {
+    subscribeTransactionsBinary: (
+      requestJson: string,
+      onTransaction: (
+        error: null,
+        update: ShredsQuicTransactionUpdate,
+      ) => void,
+      onStatus: ((status: ShredsStatus) => void) | undefined,
+      options: Record<string, unknown>,
+    ) => ShredsSubscription
+  }
+}
 
 export type ShredsQuicTxFormat = 'legacy' | 'v0' | 'v1'
 export type ShredsQuicDelivery = 'datagram' | 'uniStream'
@@ -82,7 +94,14 @@ export const subscribeShredsQuic = (
         ? JSON.stringify(request)
         : ''
 
-  return new ShredsQuicNativeClient(endpoint).subscribeTransactionsBinary(
+  const NativeQuicClient = nativeShreds.ShredsQuicNativeClient
+  if (typeof NativeQuicClient !== 'function') {
+    throw new Error(
+      'subscribeShredsQuic requires @validators-dao/solana-shreds-client with ShredsQuicNativeClient support (>= 2.4.0).',
+    )
+  }
+
+  return new NativeQuicClient(endpoint).subscribeTransactionsBinary(
     requestJson,
     (_error: null, update: ShredsQuicTransactionUpdate) => onTransaction(update),
     onStatus,
