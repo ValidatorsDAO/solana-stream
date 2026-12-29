@@ -216,7 +216,11 @@ test('ShredsQuicNativeClient validates arguments and reports unreachable QUIC en
   const statuses = []
   await new Promise((resolve) => {
     const stream = quic.subscribeTransactionsBinary(
-      JSON.stringify({ transactions: { nonVote: { vote: false } } }),
+      JSON.stringify({
+        transactions: {
+          target: { accountInclude: ['6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'] },
+        },
+      }),
       () => {},
       (status) => {
         statuses.push(status)

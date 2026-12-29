@@ -2,8 +2,8 @@
 //! and Shreds QUIC (`erpc-shreds-quic-v1`).
 //!
 //! Both transports evaluate the exact same pre-execution `SubscribeEntriesRequest` protobuf rules
-//! on the load balancer before transmission (`vote`, `account_include`, `account_exclude`,
-//! `account_required`, `signature`, and `accounts.account`).
+//! on the load balancer before transmission (`account_include`, `account_exclude`,
+//! `account_required`, `signature`, `accounts.account`, and optional Geyser-compatible `vote`).
 
 use std::collections::HashMap;
 
@@ -17,7 +17,7 @@ use crate::shredstream_proto::{
 /// One named conjunctive transaction filter clause (`OR`-combined across clauses in [`ShredsFilter`]).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ShredsTxFilter {
-    /// `Some(false)` excludes consensus `Vote1111...` transactions; `Some(true)` keeps only votes.
+    /// Optional Yellowstone / Geyser-compatible `vote` field (`None` matches all transactions).
     pub vote: Option<bool>,
     /// Match if the transaction references ANY listed base58 address (`OR`).
     pub account_include: Vec<String>,
@@ -36,26 +36,10 @@ impl ShredsTxFilter {
         Self::default()
     }
 
-    /// Starts a transaction filter clause that excludes consensus vote transactions (`vote = false`).
+    /// Sets the Yellowstone / Geyser-compatible `vote` field on this clause.
     #[must_use]
-    pub fn non_vote() -> Self {
-        Self {
-            vote: Some(false),
-            ..Self::default()
-        }
-    }
-
-    /// Sets `vote` filtering (`false` excludes vote transactions; `true` keeps only votes).
-    #[must_use]
-    pub const fn vote(mut self, include_votes: bool) -> Self {
-        self.vote = Some(include_votes);
-        self
-    }
-
-    /// Excludes consensus vote transactions (`vote = false`).
-    #[must_use]
-    pub const fn exclude_votes(mut self) -> Self {
-        self.vote = Some(false);
+    pub const fn vote(mut self, vote: bool) -> Self {
+        self.vote = Some(vote);
         self
     }
 
@@ -120,11 +104,8 @@ impl ShredsTxFilter {
 /// ```
 /// use solana_stream_sdk::ShredsFilter;
 ///
-/// // Strip consensus vote transactions across the entire network:
-/// let vote_off = ShredsFilter::non_vote();
-///
-/// // Watch specific program(s) while excluding consensus votes:
-/// let pump = ShredsFilter::for_accounts(["6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"]);
+/// // Watch transactions referencing a target program or account address:
+/// let target = ShredsFilter::for_accounts(["6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"]);
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShredsFilter {
@@ -135,15 +116,13 @@ pub struct ShredsFilter {
 }
 
 impl ShredsFilter {
-    /// Creates an implicit default filter:
-    /// - On Shredstream gRPC: unfiltered entry stream (`{}`).
-    /// - On Shreds QUIC: server-default non-vote transaction stream.
+    /// Creates an implicit default filter (`{}` on Shredstream gRPC; server default on Shreds QUIC).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Explicitly requests all transactions including consensus votes (`{}` explicit request).
+    /// Explicitly requests the unfiltered full stream (`{}` explicit request).
     #[must_use]
     pub fn unfiltered() -> Self {
         Self {
@@ -158,20 +137,14 @@ impl ShredsFilter {
         }
     }
 
-    /// Excludes consensus `Vote1111...` transactions and empty tick frames on the server.
-    #[must_use]
-    pub fn non_vote() -> Self {
-        Self::default().with_clause("non_vote", ShredsTxFilter::non_vote())
-    }
-
-    /// Matches non-vote transactions referencing ANY of `pubkeys` (`vote = false` + `account_include`).
+    /// Matches transactions referencing ANY of `pubkeys` (`account_include`).
     #[must_use]
     pub fn for_accounts<I, S>(pubkeys: I) -> Self
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        Self::default().with_clause("target", ShredsTxFilter::non_vote().include(pubkeys))
+        Self::default().with_clause("target", ShredsTxFilter::new().include(pubkeys))
     }
 
     /// Wraps an existing [`SubscribeEntriesRequest`] verbatim.
@@ -184,19 +157,11 @@ impl ShredsFilter {
         }
     }
 
-    /// Excludes consensus vote transactions on the primary filter clause.
+    /// Sets the Yellowstone / Geyser-compatible `vote` field on the primary filter clause.
     #[must_use]
-    pub fn exclude_votes(mut self) -> Self {
+    pub fn vote(mut self, vote: bool) -> Self {
         self.explicit = true;
-        self.primary_clause_mut().vote = Some(false);
-        self
-    }
-
-    /// Sets `vote` on the primary filter clause (`true` = votes only, `false` = exclude votes).
-    #[must_use]
-    pub fn vote(mut self, include_votes: bool) -> Self {
-        self.explicit = true;
-        self.primary_clause_mut().vote = Some(include_votes);
+        self.primary_clause_mut().vote = Some(vote);
         self
     }
 
@@ -312,7 +277,7 @@ impl ShredsFilter {
     }
 
     /// Encodes the explicit filter into `SubscribeEntriesRequest` protobuf bytes for Shreds QUIC
-    /// (`None` leaves the QUIC server's default non-vote filter implicit).
+    /// (`None` leaves the QUIC server's default stream configuration implicit).
     #[must_use]
     pub fn to_quic_proto_bytes(&self) -> Option<Vec<u8>> {
         if !self.explicit {

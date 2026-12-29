@@ -281,7 +281,7 @@ If you keep `decodeSolanaEntries`, skip the first element of these lists in what
 
 - `subscribeShreds(endpoint, options)`: Streams entries from a Shredstream gRPC endpoint (with automatic `zstd` / `gzip` decompression), ergonomic `filter` support, status callbacks, reconnecting and `close()`. Types: `SubscribeShredsOptions`, `ShredsRequest`, `ShredsUpdate`, `ShredsStatus`, `ShredsSubscription`.
 - `subscribeShredsQuic(endpoint, options)`: Streams server-filtered transactions over ERPC Shreds QUIC (`erpc-shreds-quic-v1`, `1 tx = 1 QUIC Datagram`, `0 ms` Head-of-Line blocking). Types: `SubscribeShredsQuicOptions`, `ShredsQuicTransactionUpdate`, `ShredsQuicTxFormat`, `ShredsQuicDelivery`.
-- `shredsFilter` / `toShredsRequest`: Ergonomic server-side filter builders (`shredsFilter.nonVote()`, `shredsFilter.forAccounts([...])`, `shredsFilter.transactions({...})`) shared across `subscribeShreds` and `subscribeShredsQuic`. Types: `ShredsFilterInput`, `ShredsFilterShorthand`.
+- `shredsFilter` / `toShredsRequest`: Ergonomic server-side filter builders (`shredsFilter.forAccounts([...])`, `shredsFilter.transactions({...})`) shared across `subscribeShreds` and `subscribeShredsQuic`. Types: `ShredsFilterInput`, `ShredsFilterShorthand`.
 - `ShredsClient`: The native client, untyped. Its callback gets the update as a JSON string.
 - `ShredsClientCommitmentLevel`: Solana commitment levels (e.g., processed, confirmed, finalized).
 
@@ -315,9 +315,9 @@ import {
 
 const PUMP = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'
 
-// 1. Shredstream gRPC with server-side program filter + Vote exclusion:
+// 1. Shredstream gRPC with server-side program / account filter and automatic zstd decompression:
 const grpcSub = subscribeShreds('http://shreds-ams6-1.erpc.global', {
-  filter: shredsFilter.forAccounts([PUMP]), // or `shredsFilter.nonVote()`
+  filter: shredsFilter.forAccounts([PUMP]),
   reconnect: true,
   idleTimeoutMs: 0,
   onEntries: ({ slot, entries }) => {
@@ -329,7 +329,7 @@ const grpcSub = subscribeShreds('http://shreds-ams6-1.erpc.global', {
 
 // 2. Shreds QUIC (`1 tx = 1 UDP QUIC Datagram`, 0 ms HOL blocking):
 const quicSub = subscribeShredsQuic('shreds-ams6-1.erpc.global:443', {
-  filter: { excludeVotes: true, accountInclude: [PUMP] },
+  filter: { accountInclude: [PUMP] },
   reconnect: true,
   idleTimeoutMs: 0,
   onTransaction: (tx) => {

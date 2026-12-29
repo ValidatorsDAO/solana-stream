@@ -5,18 +5,6 @@ import type { ShredsRequest } from './subscribe-shreds'
  * and `subscribeShredsQuic` (QUIC).
  */
 export interface ShredsFilterShorthand {
-  /**
-   * Exclude consensus `Vote1111...` transactions on the server (`vote: false`).
-   * Passing `false` leaves `vote` unset so both non-vote and vote transactions are allowed
-   * (on `subscribeShredsQuic`, passing `{ excludeVotes: false }` disables the server's default
-   * vote stripping and streams all transactions).
-   */
-  excludeVotes?: boolean
-  /**
-   * Explicit protobuf `SubscribeRequestFilterTransactions.vote` value (`false` = non-vote only,
-   * `true` = consensus vote transactions only). Takes precedence over `excludeVotes` when set.
-   */
-  vote?: boolean
   /** Match transactions touching ANY listed base58 address (`OR`). */
   accountInclude?: string[]
   /** Drop transactions touching ANY listed base58 address (`NOT`). */
@@ -27,6 +15,11 @@ export interface ShredsFilterShorthand {
   signature?: string
   /** Match static watched account addresses via `accounts.default.account`. */
   accounts?: string[]
+  /**
+   * Optional Yellowstone / Geyser-compatible `SubscribeRequestFilterTransactions.vote` field
+   * (accepted on the server for shared filter-config compatibility).
+   */
+  vote?: boolean
 }
 
 /** Either a concise `ShredsFilterShorthand` or a full `ShredsRequest`. */
@@ -35,7 +28,6 @@ export type ShredsFilterInput = ShredsRequest | ShredsFilterShorthand
 const isRawShredsRequest = (input: ShredsFilterInput): input is ShredsRequest => {
   const candidate = input as Record<string, unknown>
   if (
-    'excludeVotes' in candidate ||
     'vote' in candidate ||
     'accountInclude' in candidate ||
     'accountExclude' in candidate ||
@@ -53,14 +45,8 @@ const isRawShredsRequest = (input: ShredsFilterInput): input is ShredsRequest =>
 const buildTransactionClause = (
   clause: Omit<ShredsFilterShorthand, 'accounts'>,
 ): NonNullable<ShredsRequest['transactions']>[string] | undefined => {
-  const resolvedVote =
-    clause.vote !== undefined
-      ? clause.vote
-      : clause.excludeVotes === true
-        ? false
-        : undefined
   const hasPredicate =
-    resolvedVote !== undefined ||
+    clause.vote !== undefined ||
     Boolean(clause.accountInclude && clause.accountInclude.length > 0) ||
     Boolean(clause.accountExclude && clause.accountExclude.length > 0) ||
     Boolean(clause.accountRequired && clause.accountRequired.length > 0) ||
@@ -68,7 +54,7 @@ const buildTransactionClause = (
 
   if (!hasPredicate) return undefined
   return {
-    ...(resolvedVote !== undefined ? { vote: resolvedVote } : {}),
+    ...(clause.vote !== undefined ? { vote: clause.vote } : {}),
     ...(clause.accountInclude && clause.accountInclude.length > 0
       ? { accountInclude: [...clause.accountInclude] }
       : {}),
@@ -104,39 +90,30 @@ export const toShredsRequest = (input?: ShredsFilterInput): ShredsRequest => {
 
 /** Ergonomic builders for server-side Shreds filters (usable across gRPC and QUIC). */
 export const shredsFilter = {
-  /** Strips consensus `Vote1111...` transactions and empty tick frames on the server. */
-  nonVote(): ShredsRequest {
-    return {
-      transactions: {
-        nonVote: { vote: false },
-      },
-    }
-  },
-
   /**
-   * Matches transactions referencing ANY of `addresses`, excluding consensus votes by default.
+   * Matches transactions referencing ANY of `addresses` (`accountInclude`), with optional
+   * `accountExclude` and `accountRequired` constraints.
    */
   forAccounts(
     addresses: readonly string[],
     options: {
-      excludeVotes?: boolean
       accountExclude?: readonly string[]
       accountRequired?: readonly string[]
     } = {},
   ): ShredsRequest {
-    const excludeVotes = options.excludeVotes ?? true
+    const built = buildTransactionClause({
+      accountInclude: [...addresses],
+      ...(options.accountExclude
+        ? { accountExclude: [...options.accountExclude] }
+        : {}),
+      ...(options.accountRequired
+        ? { accountRequired: [...options.accountRequired] }
+        : {}),
+    })
+    if (!built) return {}
     return {
       transactions: {
-        target: {
-          ...(excludeVotes ? { vote: false } : {}),
-          accountInclude: [...addresses],
-          ...(options.accountExclude
-            ? { accountExclude: [...options.accountExclude] }
-            : {}),
-          ...(options.accountRequired
-            ? { accountRequired: [...options.accountRequired] }
-            : {}),
-        },
+        target: built,
       },
     }
   },

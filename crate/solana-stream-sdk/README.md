@@ -330,9 +330,8 @@ use solana_stream_sdk::{ShredsFilter, ShredsQuicClient, ShredstreamClient};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Unified filter builder: exclude Vote transactions and match target program(s)
+    // Unified filter builder: match transactions referencing target program or account address(es)
     let filter = ShredsFilter::for_accounts(["6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"]);
-    // Or exclude consensus votes network-wide: `let filter = ShredsFilter::non_vote();`
 
     // Option A — Shredstream gRPC (`SubscribeEntries`, automatic zstd decompression):
     let mut grpc = ShredstreamClient::connect("http://shreds-ams6-1.erpc.global").await?;
@@ -424,17 +423,18 @@ The main client for connecting to the Shredstream gRPC service (with automatic `
 - `subscribe_entries(&mut self, request: SubscribeEntriesRequest) -> Result<impl Stream>` – Subscribe to real-time Solana entries.
 - `subscribe_with_filter(&mut self, filter: impl Into<SubscribeEntriesRequest>) -> Result<impl Stream>` – Subscribe using an ergonomic `ShredsFilter` or `SubscribeEntriesRequest`.
 - `create_entries_request_for_account(account: impl AsRef<str>, commitment: Option<CommitmentLevel>) -> SubscribeEntriesRequest` – Helper to create account-specific subscription requests.
-- `create_entries_request_for_accounts(accounts: Vec<String>, owners: Vec<String>, commitment: Option<CommitmentLevel>) -> SubscribeEntriesRequest` – Helper to create multi-account subscription requests.
+- `create_entries_request_for_accounts(accounts: Vec<String>, owners: Vec<String>, filters: Vec<SubscribeRequestFilterAccountsFilter>, commitment: Option<CommitmentLevel>) -> SubscribeEntriesRequest` – Helper to create multi-account subscription requests.
+- `create_entries_request_for_transactions(filter_name: impl Into<String>, vote: Option<bool>, account_include: Vec<String>, account_exclude: Vec<String>, account_required: Vec<String>) -> SubscribeEntriesRequest` – Helper to create transaction-filtered subscription requests.
 - `create_empty_entries_request() -> SubscribeEntriesRequest` – Create an empty request for further customization.
 
 ### `ShredsQuicClient` & `ShredsFilter`
 
 Client for **ERPC Shreds QUIC** (`erpc-shreds-quic-v1`, `1 tx = 1 QUIC Datagram` with `0 ms` Head-of-Line blocking and unidirectional stream spill for oversized transactions) and shared server-side filter builders.
 
-- `ShredsQuicClient::connect(endpoint: impl AsRef<str>) -> Result<Self>` – Connect to a Shreds QUIC endpoint with default server-side Vote exclusion.
-- `ShredsQuicClient::connect_with_filter(endpoint: impl AsRef<str>, filter: impl Into<SubscribeEntriesRequest>) -> Result<Self>` – Connect to a Shreds QUIC endpoint with an explicit server-side filter.
-- `ShredsQuicClient::connect_with_config(config: ShredsQuicConfig) -> Result<Self>` – Connect with custom timeouts, token, SNI, or pinned Ed25519 certificate settings.
-- `ShredsFilter::{new, non_vote, for_accounts}` – Build pre-execution server-side transaction and static account filters shared across `ShredstreamClient` and `ShredsQuicClient`.
+- `ShredsQuicClient::connect(endpoint: impl AsRef<str>) -> Result<ShredsQuicSubscription, ShredsQuicError>` – Connect to a Shreds QUIC endpoint with default stream settings.
+- `ShredsQuicClient::connect_with_filter(endpoint: impl AsRef<str>, filter: impl Into<ShredsFilter>) -> Result<ShredsQuicSubscription, ShredsQuicError>` – Connect to a Shreds QUIC endpoint with an explicit server-side filter.
+- `ShredsQuicClient::endpoint(endpoint: impl AsRef<str>) -> ShredsQuicEndpointBuilder` – Configure custom timeouts, auth token, SNI, or pinned Ed25519 certificate settings before `.connect().await`.
+- `ShredsFilter::{new, unfiltered, for_accounts}` – Build pre-execution server-side transaction and static account filters shared across `ShredstreamClient` and `ShredsQuicClient`.
 - `decode_entries(&[u8])` / `decode_transaction(&[u8])` – Decode full entry batches or a single raw transaction (`ShredsQuicTransaction::decode()`).
 
 ### `GeyserGrpcClient`
@@ -512,7 +512,7 @@ For convenience, the following types are re-exported:
 
 ## Server-Side Filtering Scope
 
-- **Shreds gRPC (`SubscribeEntries`):** Supports pre-execution server-side transaction filtering (`vote`, `account_include`, `account_exclude`, `account_required`, `signature`) and static `accounts.account` matching at `CommitmentLevel::Processed` (or `None`). Because Shreds arrive before execution, `Confirmed` / `Finalized` commitment and post-execution filters (`failed`, account `memcmp`/`datasize`/`lamports`) are not applicable on Shreds gRPC.
+- **Shreds gRPC (`SubscribeEntries`):** Supports pre-execution server-side transaction address filtering (`account_include`, `account_exclude`, `account_required`, `signature`) and static `accounts.account` matching at `CommitmentLevel::Processed` (or `None`). Because Shreds arrive before execution, `Confirmed` / `Finalized` commitment and post-execution filters (`failed`, account `memcmp`/`datasize`/`lamports`) are not applicable on Shreds gRPC.
 - **Geyser gRPC (`Subscribe`):** Supports full post-execution account, transaction, block, and slot filtering across `Processed`, `Confirmed`, and `Finalized` commitment levels.
 
 Report SDK issues or suggestions at: https://github.com/ValidatorsDAO/solana-stream/issues
