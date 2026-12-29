@@ -116,7 +116,7 @@ Slot 349218154, Entry #1
 
 ## Server-Side Filtering
 
-Use `ShredstreamClient::create_entries_request_for_transactions` (with `vote: Some(false)`, `account_include`, `account_exclude`, or `account_required`) to filter entries on the server before delivery. Because Shreds arrive before execution, keep commitment at `CommitmentLevel::Processed` (or `None`).
+Use `ShredsFilter::for_accounts([...])` (with `subscribe_with_filter`) or `ShredstreamClient::create_entries_request_for_transactions` (`account_include`, `account_exclude`, or `account_required`) to filter entries on the server before delivery. Because Shreds arrive before execution, keep commitment at `CommitmentLevel::Processed` (or `None`).
 
 Report SDK issues or suggestions at: https://github.com/ValidatorsDAO/solana-stream/issues
 

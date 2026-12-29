@@ -5,38 +5,32 @@ const loadFilter = () => import('../src/shreds-filter.ts')
 const loadDecoder = () => import('../src/decode-entries.ts')
 
 const PUMP = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'
-const VOTE = 'Vote111111111111111111111111111111111111111'
+const METADATA = 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s'
 const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 
 test('shredsFilter builders and toShredsRequest produce canonical SubscribeEntries filters', async () => {
   const { shredsFilter, toShredsRequest } = await loadFilter()
 
-  assert.deepEqual(shredsFilter.nonVote(), {
-    transactions: {
-      nonVote: { vote: false },
-    },
-  })
-
   assert.deepEqual(
     shredsFilter.forAccounts([PUMP], {
-      accountExclude: [VOTE],
+      accountExclude: [METADATA],
       accountRequired: [TOKEN],
     }),
     {
       transactions: {
         target: {
-          vote: false,
           accountInclude: [PUMP],
-          accountExclude: [VOTE],
+          accountExclude: [METADATA],
           accountRequired: [TOKEN],
         },
       },
     },
   )
 
+  assert.deepEqual(shredsFilter.forAccounts([]), {})
+
   assert.deepEqual(
     toShredsRequest({
-      excludeVotes: true,
       accountInclude: [PUMP],
       accounts: [TOKEN],
     }),
@@ -44,7 +38,31 @@ test('shredsFilter builders and toShredsRequest produce canonical SubscribeEntri
       accounts: { default: { account: [TOKEN] } },
       transactions: {
         default: {
+          accountInclude: [PUMP],
+        },
+      },
+    },
+  )
+
+  // Geyser-compatible `vote` field passes through when explicitly provided, and stays omitted otherwise:
+  assert.deepEqual(toShredsRequest({}), {})
+  assert.deepEqual(
+    toShredsRequest({ vote: false, accountInclude: [PUMP] }),
+    {
+      transactions: {
+        default: {
           vote: false,
+          accountInclude: [PUMP],
+        },
+      },
+    },
+  )
+  assert.deepEqual(shredsFilter.transactions({}), {})
+  assert.deepEqual(
+    shredsFilter.transactions({ accountInclude: [PUMP] }),
+    {
+      transactions: {
+        default: {
           accountInclude: [PUMP],
         },
       },
@@ -52,52 +70,9 @@ test('shredsFilter builders and toShredsRequest produce canonical SubscribeEntri
   )
 
   const raw = {
-    transactions: { custom: { vote: false, accountExclude: [VOTE] } },
+    transactions: { custom: { accountInclude: [PUMP], accountExclude: [METADATA] } },
   }
   assert.deepEqual(toShredsRequest(raw), raw)
-
-  // `excludeVotes: false` must NOT invert into `vote: true` (vote-only), whether standalone
-  // (e.g. disabling QUIC's default vote stripping with `{}`) or combined with `accountInclude`.
-  assert.deepEqual(toShredsRequest({ excludeVotes: false }), {})
-  assert.equal(JSON.stringify(toShredsRequest({ excludeVotes: false })), '{}')
-  assert.deepEqual(
-    toShredsRequest({ excludeVotes: false, accountInclude: [PUMP] }),
-    {
-      transactions: {
-        default: {
-          accountInclude: [PUMP],
-        },
-      },
-    },
-  )
-  assert.deepEqual(
-    shredsFilter.forAccounts([PUMP], { excludeVotes: false }),
-    {
-      transactions: {
-        target: {
-          accountInclude: [PUMP],
-        },
-      },
-    },
-  )
-  assert.deepEqual(shredsFilter.transactions({ excludeVotes: false }), {})
-  assert.deepEqual(
-    shredsFilter.transactions({ excludeVotes: false, accountInclude: [PUMP] }),
-    {
-      transactions: {
-        default: {
-          accountInclude: [PUMP],
-        },
-      },
-    },
-  )
-  assert.deepEqual(shredsFilter.transactions({ vote: true }, 'votesOnly'), {
-    transactions: {
-      votesOnly: {
-        vote: true,
-      },
-    },
-  })
 })
 
 test('decodeTransaction decodes single Legacy raw transactions matching decodeEntries', async () => {

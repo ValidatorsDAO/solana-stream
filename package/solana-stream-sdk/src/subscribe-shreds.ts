@@ -59,7 +59,7 @@ export interface SubscribeShredsOptions {
   /** Raw `SubscribeEntriesRequest` object. */
   request?: ShredsRequest
   /**
-   * Ergonomic filter shorthand (e.g. `{ excludeVotes: true, accountInclude: [...] }` or
+   * Ergonomic filter shorthand (e.g. `{ accountInclude: [...] }` or
    * `shredsFilter.forAccounts([...])`). Takes precedence over `request` when set.
    */
   filter?: ShredsFilterInput

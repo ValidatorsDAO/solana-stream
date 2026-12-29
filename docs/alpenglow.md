@@ -107,6 +107,8 @@ if (marker === null) {
 follows the same rules as Rust's `classify_block_marker`, including zero padding after
 the declared marker length.
 
+On providers that support server-side filtering on `SubscribeEntries` (such as ERPC Shredstream gRPC), `ShredstreamClient` (Rust) and `subscribeShreds` / `ShredsClient` (Node.js) accept pre-execution address filters (`transactions` with `accountInclude`, `accountExclude`, `accountRequired`, or `signature`, and `accounts` with static `account` keys via `ShredsFilter` / `shredsFilter`) and automatically decompress `zstd`- and `gzip`-encoded entry frames. When a server-side filter is active, frames without matching transactions (including zero-entry block markers) are omitted on the server.
+
 ## UpdateParent
 
 An `UpdateParent` marker means the leader restarted the slot on a new parent. Entries of

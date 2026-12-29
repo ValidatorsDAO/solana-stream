@@ -39,7 +39,7 @@ pub struct ShredsQuicClient;
 
 impl ShredsQuicClient {
     /// Connects immediately to `endpoint` (resolving DNS and defaulting UDP port to `443`)
-    /// using the server's default non-vote transaction filter.
+    /// using the server's default filter settings.
     pub async fn connect(
         endpoint: impl AsRef<str>,
     ) -> Result<ShredsQuicSubscription, ShredsQuicError> {

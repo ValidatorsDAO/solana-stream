@@ -17,7 +17,7 @@ Build indexers, monitors, and event-driven applications with **Geyser gRPC**, **
 | Stream | Best for | Language | Working example |
 | --- | --- | --- | --- |
 | **Geyser gRPC** | Structured transactions, accounts, slots, and blocks with server-side filters and resilient subscriptions | Rust / TypeScript | [Rust](client/geyser-rs/README.md) · [TypeScript](client/geyser-ts/README.md) |
-| **Shreds gRPC** | Receiving and decoding shred-derived entries over gRPC with server-side transaction and vote-off filtering | Rust / TypeScript | [Rust](client/shreds-rs/README.md) · [TypeScript](client/shreds-ts/README.md) |
+| **Shreds gRPC** | Receiving and decoding shred-derived entries over gRPC with server-side address filtering and `zstd` frame decompression | Rust / TypeScript | [Rust](client/shreds-rs/README.md) · [TypeScript](client/shreds-ts/README.md) |
 | **UDP Shreds** | Packet-level Solana data for latency-sensitive custom processing, where packet loss and incomplete data can be handled | Rust | [Receiver](client/shreds-udp-rs/README.md) · [Integration guide](docs/udp-shreds.md) |
 
 **New to Solana streams? Start with Geyser gRPC.** It offers structured updates and supported subscription filters. Choose Shreds when you need the lower-level data path and understand the trade-offs.
@@ -96,7 +96,7 @@ The packages follow independent version lines. Check the package-registry badges
 
 ### Important behavior
 
-- **Server-side Shreds & Geyser gRPC filters:** Shreds gRPC supports pre-execution server-side transaction filtering (`vote: false`, `accountInclude`, `accountExclude`, `accountRequired`) at `Processed` commitment; post-execution status (`failed`) and account data filters require Geyser gRPC.
+- **Server-side Shreds & Geyser gRPC filters:** Shreds gRPC supports pre-execution server-side transaction address filtering (`accountInclude`, `accountExclude`, `accountRequired`, `signature`) and static `accounts.account` matching at `Processed` commitment; post-execution status (`failed`) and account data filters require Geyser gRPC.
 - **UDP is not finality:** Packets may be lost or out of order, and observations may contain failed transactions. The sample UDP receive loop does **not verify leader signatures** by default. See [verification guidance](docs/migration-v5.md#leader-signatures).
 - **Reconnects may replay data:** Handle `Disconnected` events, discard partial-bank state, and make application processing idempotent.
 - **Flow control is not a server-limit bypass:** Larger HTTP/2 receive windows do not fix a slow consumer or override upstream constraints.

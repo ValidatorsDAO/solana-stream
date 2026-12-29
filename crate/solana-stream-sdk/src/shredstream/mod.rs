@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn shreds_filter_builder_roundtrips_to_grpc_request_and_quic_proto() {
         let filter = ShredsFilter::for_accounts(["6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"])
-            .account_exclude(["Vote111111111111111111111111111111111111111"])
+            .account_exclude(["metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"])
             .account_required(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"]);
 
         let grpc_req = filter.to_entries_request();
@@ -192,14 +192,14 @@ mod tests {
 
         let decoded = SubscribeEntriesRequest::decode(bytes.as_slice()).unwrap();
         let clause = decoded.transactions.get("target").unwrap();
-        assert_eq!(clause.vote, Some(false));
+        assert_eq!(clause.vote, None);
         assert_eq!(
             clause.account_include,
             vec!["6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"]
         );
         assert_eq!(
             clause.account_exclude,
-            vec!["Vote111111111111111111111111111111111111111"]
+            vec!["metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"]
         );
         assert_eq!(
             clause.account_required,

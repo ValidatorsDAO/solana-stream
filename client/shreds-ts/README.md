@@ -85,7 +85,7 @@ Make sure your `.env` file contains the correct `SHREDS_ENDPOINT` and `SOLANA_RP
 
 ## Server-Side Filtering
 
-Pass `request: { transactions: { target: { accountInclude: [...], accountExclude: ['Vote111111111111111111111111111111111111111'] } } }` (and `idleTimeoutMs: 0` for low-frequency addresses) in `subscribeShreds` to filter entries on the load balancer before delivery.
+Pass `filter: shredsFilter.forAccounts([process.env.WATCH_ADDRESS!])` or `request: { transactions: { target: { accountInclude: [...] } } }` (and raise `idleTimeoutMs` or set `idleTimeoutMs: 0` for low-frequency addresses) in `subscribeShreds` to filter entries on the load balancer before delivery.
 
 ## Support
 

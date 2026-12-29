@@ -40,11 +40,10 @@ export interface ShredsQuicTransactionUpdate {
 export interface SubscribeShredsQuicOptions {
   /**
    * Ergonomic server-side filter (e.g. `{ accountInclude: ['6EF8...'] }` or
-   * `shredsFilter.forAccounts(['6EF8...'])`). When omitted alongside `request`, the QUIC server
-   * strips consensus vote transactions by default.
+   * `shredsFilter.forAccounts(['6EF8...'])`).
    */
   filter?: ShredsFilterInput
-  /** Explicit `ShredsRequest` filter (`{}` requests all transactions including votes). */
+  /** Explicit `ShredsRequest` filter (`{}` requests the full unfiltered stream). */
   request?: ShredsRequest
   /** Optional authentication token sent on the `SQ01` control stream. */
   token?: string
