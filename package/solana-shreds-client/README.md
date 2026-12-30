@@ -146,6 +146,10 @@ for (let batch; (batch = await stream.read()); ) {
 }
 ```
 
+### Shreds QUIC streams
+
+From 2.4.0. `ShredsQuicNativeClient` connects over UDP port 443 (`erpc-shreds-quic-v1`, TLS 1.3) and delivers each server-filtered Solana transaction as a zero-copy `Uint8Array` (`rawTx`) without TCP head-of-line blocking. In an application, call `subscribeShredsQuic` from `@validators-dao/solana-stream-sdk` 4.5.0 or later.
+
 ## Building for local development
 
 From the repository root, install the workspace packages and build for the
