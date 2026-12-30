@@ -66,7 +66,7 @@ class Reader {
   }
 
   /** Moves past the next `length` bytes and returns where they start. */
-  private skip(length: number): number {
+  skip(length: number): number {
     const start = this.at
     if (length > this.data.length - start) {
       throw new Error(`Not a batch of entries: cut off at byte ${start}`)
@@ -87,6 +87,14 @@ class Reader {
 
   u8(): number {
     return this.data[this.skip(1)]
+  }
+
+  u8At(offset: number): number {
+    return this.data[offset]
+  }
+
+  u16At(offset: number): number {
+    return this.view.getUint16(offset, true)
   }
 
   u16(): number {
@@ -130,8 +138,11 @@ class Reader {
   }
 
   list<T>(length: number, item: () => T): T[] {
-    const list: T[] = []
-    for (let i = 0; i < length; i++) list.push(item())
+    if (length < 0 || !Number.isSafeInteger(length) || length > this.data.length - this.at) {
+      throw new Error(`Not a batch of entries: invalid length ${length} at byte ${this.at}`)
+    }
+    const list = new Array<T>(length)
+    for (let i = 0; i < length; i++) list[i] = item()
     return list
   }
 }
@@ -175,18 +186,18 @@ const readV1 = (reader: Reader): DecodedTransaction => {
     loadedAccountsDataSizeLimit: settings & LOADED_DATA ? reader.u32() : null,
     heapSize: settings & HEAP ? reader.u32() : null,
   }
-  // The fixed part of every instruction comes first, then what each of them carries.
-  const instructions = reader
-    .list(instructionCount, () => ({
-      programIdIndex: reader.u8(),
-      accounts: reader.u8(),
-      data: reader.u16(),
-    }))
-    .map(({ programIdIndex, accounts, data }) => ({
-      programIdIndex,
-      accounts: reader.numbers(accounts),
-      data: reader.bytes(data),
-    }))
+  // The fixed 4-byte part of every instruction is contiguous in the buffer,
+  // so read each header straight from its offset with zero scratch allocations.
+  const headersStart = reader.skip(instructionCount * 4)
+  const instructions = new Array<DecodedInstruction>(instructionCount)
+  for (let i = 0; i < instructionCount; i++) {
+    const at = headersStart + i * 4
+    instructions[i] = {
+      programIdIndex: reader.u8At(at),
+      accounts: reader.numbers(reader.u8At(at + 1)),
+      data: reader.bytes(reader.u16At(at + 2)),
+    }
+  }
   return {
     signatures: reader.list(header.numRequiredSignatures, () =>
       reader.bytes(SIGNATURE),

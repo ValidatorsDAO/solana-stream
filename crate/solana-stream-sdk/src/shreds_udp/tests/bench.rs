@@ -29,6 +29,7 @@ async fn bench_udp_pipeline() {
     const SLOTS: u64 = 300;
     let keypair = Keypair::new_from_array([7; 32]);
     let mut stats = ProcessShredsStats::default();
+
     // ~640 KB of tick entries per slot gives 20 FEC sets of 32 data shreds.
     let entries: Vec<Entry> = (0..13_000)
         .map(|_| Entry::new(&Hash::default(), 1, vec![]))
@@ -36,6 +37,7 @@ async fn bench_udp_pipeline() {
     let mut datagrams = Vec::new();
     let from: std::net::SocketAddr = "127.0.0.1:8001".parse().unwrap();
     let base = 400_000_000u64;
+
     for slot in base..base + SLOTS {
         let shredder = Shredder::new(slot, slot - 1, 0, 42).expect("shredder");
         let shreds = shredder.make_merkle_shreds_from_entries(
@@ -51,6 +53,7 @@ async fn bench_udp_pipeline() {
             .into_iter()
             .map(from_ledger)
             .partition(Shred::is_data);
+
         for shred in data.into_iter().chain(code) {
             datagrams.push(UdpDatagram {
                 payload: shred.payload().as_ref().to_vec(),
@@ -67,18 +70,22 @@ async fn bench_udp_pipeline() {
     let watch_cfg = Arc::new(cfg.watch_config());
     let mut runs = Vec::new();
     let (mut ready, mut entries_out) = (0usize, 0usize);
+
     for _ in 0..5 {
         let state = ShredsUdpState::new(&cfg);
         (ready, entries_out) = (0, 0);
         let started = std::time::Instant::now();
+
         for datagram in &datagrams {
             let Some(decoded) = decode_udp_datagram(datagram, &state, &cfg).await else {
                 continue;
             };
+
             if let ShredInsertOutcome::Ready(batch) =
                 insert_shred(decoded, datagram, &state, &cfg, &policy).await
             {
                 ready += 1;
+
                 if let ReadyBatchOutcome::Entries(n) =
                     process_ready_batch(batch, &state, &cfg, watch_cfg.clone()).await
                 {
@@ -90,7 +97,11 @@ async fn bench_udp_pipeline() {
     }
     runs.sort_by(f64::total_cmp);
     println!(
-        "udp pipeline: {} datagrams ({} slots), 5 runs: median {:.0} ns/datagram ({:.0}k datagrams/s), min {:.0}, max {:.0}; {} ready batches, {} entries",
+        concat!(
+            "udp pipeline: {} datagrams ({} slots), 5 runs: ",
+            "median {:.0} ns/datagram ({:.0}k datagrams/s), ",
+            "min {:.0}, max {:.0}; {} ready batches, {} entries",
+        ),
         datagrams.len(),
         SLOTS,
         runs[2],
@@ -100,5 +111,6 @@ async fn bench_udp_pipeline() {
         ready,
         entries_out,
     );
+
     assert!(entries_out > 0, "the bench decoded no entries");
 }

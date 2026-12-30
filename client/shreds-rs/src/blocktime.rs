@@ -144,7 +144,12 @@ pub async fn latency_monitor_task(
                         latency_buffer.iter().sum::<i64>() as f64 / latency_buffer.len() as f64;
 
                     log::info!(
-                        "Slot: {}\n⏰ BlockTime: {}\n📥 ReceivedAt: {}\n🚀 Adjusted Latency: {} ms\n📊 Average Latency (latest {}): {:.2} ms\n",
+                        concat!(
+                            "Slot: {}\n⏰ BlockTime: {}\n",
+                            "📥 ReceivedAt: {}\n",
+                            "🚀 Adjusted Latency: {} ms\n",
+                            "📊 Average Latency (latest {}): {:.2} ms\n",
+                        ),
                         slot,
                         block_time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
                         recv_time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),

@@ -1,21 +1,26 @@
 // Plays the same server to the upstream Client and to GeyserClient, for the tests that compare
 // the two.
 const assert = require('node:assert/strict')
+
 const { once } = require('node:events')
+
 const http2 = require('node:http2')
 
 let clients, upstream
 const load = async () => {
   upstream = await import('@triton-one/yellowstone-grpc')
+
   const { GeyserClient } = await import('../dist/geyser-client.js')
   clients = [upstream.default, GeyserClient]
 }
+
 const servers = []
 const stop = () => servers.forEach((close) => close())
 
 /** Serves the n-th call (from 1) with `answer(call, n)`; `call.received` has the messages. */
 const serve = async (answer) => {
   const server = http2.createServer()
+
   const sessions = new Set()
   servers.push(() => {
     for (const session of sessions) session.destroy()
@@ -58,6 +63,7 @@ const serve = async (answer) => {
   await once(server, 'listening')
   return `http://127.0.0.1:${server.address().port}`
 }
+
 const frame = (message) => {
   const head = Buffer.alloc(5)
   head.writeUInt32BE(message.length, 1)
@@ -120,6 +126,7 @@ const updates = () => {
       },
     },
   })
+
   const all = [
     { slot: { slot: '7', parent: '6', status: 2 } },
     { account: { account: { pubkey: bytes(32, 9), data: bytes(0) } } },

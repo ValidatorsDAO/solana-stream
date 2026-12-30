@@ -9,7 +9,9 @@ use solana_stream_sdk::decode_entries;
 /// length in front, like the messages.
 pub fn shreds(entries: &[u8]) -> Vec<u8> {
     let leader = Keypair::new_from_array([7; 32]);
+
     let shredder = Shredder::new(SLOT, SLOT - 1, 0, 1).unwrap();
+
     let mut messages = messages(entries).peekable();
     let (mut root, mut next_data, mut next_code) = (Hash::default(), 0, 0);
     let mut file = Vec::new();

@@ -9,7 +9,7 @@
 //!   TRADE_APP_LANG=ja cargo run --bin notify-test
 //!   cargo run --bin notify-test -- all   # cycle through every language
 
-#[path = "../i18n.rs"]
+#[path = "../i18n/mod.rs"]
 mod i18n;
 #[path = "../webhook.rs"]
 mod webhook;

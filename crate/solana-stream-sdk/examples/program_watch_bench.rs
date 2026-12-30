@@ -28,13 +28,17 @@ fn main() {
     let hit = tx(program);
     let miss = tx(other);
     let mut samples = Vec::with_capacity(20_000);
+
     for percent in [0, 10, 100] {
         samples.clear();
         let mut hits = 0;
+
         for batch in 0..21_000 {
             let start = Instant::now();
+
             for index in 0..100 {
                 let input = if index < percent { &hit } else { &miss };
+
                 if let Some(result) =
                     black_box(detect_program_hit(black_box(input), black_box(&cfg)))
                 {
@@ -42,10 +46,12 @@ fn main() {
                     hits += 1;
                 }
             }
+
             if batch >= 1_000 {
                 samples.push(start.elapsed().as_nanos());
             }
         }
+
         assert_eq!(hits, 21_000 * percent);
         let ns = samples.iter().sum::<u128>();
         samples.sort_unstable();

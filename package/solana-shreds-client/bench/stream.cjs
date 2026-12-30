@@ -3,15 +3,23 @@
 // `binary` measures subscribeEntriesBinary. What an application does with the update is in
 // both: with JSON, it has to parse the text to get at the bytes.
 const assert = require('node:assert/strict')
+
 const http2 = require('node:http2')
+
 const { once } = require('node:events')
+
 const { performance } = require('node:perf_hooks')
+
 const { resolve } = require('node:path')
 
 const { ShredsClient } = require(resolve(process.argv[2]))
+
 const size = Number(process.argv[3] ?? 8192)
+
 const count = Number(process.argv[4] ?? 8192)
+
 const burst = Number(process.argv[5] ?? 32)
+
 const binary = process.argv[6] === 'binary'
 assert.ok(Number.isSafeInteger(size) && size >= 0)
 for (const n of [count, burst]) assert.ok(Number.isSafeInteger(n) && n > 0)
@@ -29,9 +37,12 @@ function varint(value) {
 }
 
 const entries = Buffer.from(Array.from({ length: size }, (_, i) => i % 256))
+
 const encodedLength = varint(size)
+
 function frame(slot) {
   const slotBytes = varint(slot)
+
   const header = Buffer.alloc(7 + slotBytes.length + encodedLength.length)
   header.writeUInt32BE(header.length - 5 + size, 1)
   header[5] = 8
@@ -43,9 +54,12 @@ function frame(slot) {
 
 async function main() {
   const server = http2.createServer()
+
   const sessions = new Set()
   server.on('session', (session) => sessions.add(session))
+
   const started = new Float64Array(count)
+
   const latency = new Float64Array(count)
   let sendBurst
   const timer = setTimeout(() => {
@@ -54,6 +68,7 @@ async function main() {
   try {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
+
     const client = new ShredsClient('http://127.0.0.1:' + server.address().port)
     let begin
     let cpuStart
@@ -71,6 +86,7 @@ async function main() {
           cpuStart = process.cpuUsage()
           begin = performance.now()
         }
+
         const end = Math.min(sent + burst, sent < warmup ? warmup : warmup + count)
         while (sent < end) {
           const message = frame(sent)
@@ -78,6 +94,7 @@ async function main() {
           stream.write(message)
           sent++
         }
+
         if (sent === warmup + count) stream.end()
       }
       stream.resume()
@@ -87,20 +104,26 @@ async function main() {
       const method = binary ? 'subscribeEntriesBinary' : 'subscribeEntries'
       client[method]('{}', (error, update) => {
         if (error) return reject(error)
+
         const { slot, entries: bytes } = binary ? update : JSON.parse(update)
+
         const data = binary ? bytes : Uint8Array.from(bytes)
+
         const arrival = performance.now()
         assert.ok(slot === received && entries.equals(data))
         if (received >= warmup) latency[received - warmup] = arrival - started[received - warmup]
         received++
         if (received === warmup + count) return done()
+
         const inPhase = received <= warmup ? received : received - warmup
         if (received === warmup || inPhase % burst === 0) sendBurst()
       })
     })
+
     const elapsed = performance.now() - begin
     const cpu = process.cpuUsage(cpuStart)
     latency.sort()
+
     const percentile = (q) => Number(latency[Math.ceil(count * q) - 1].toFixed(3))
     console.log(JSON.stringify({
       binary, bytes: size, count, burst, received: received - warmup,

@@ -122,44 +122,11 @@ async fn handle_update(
                                     swap.pool, swap.direction, swap.base_amount, swap.quote_amount
                                 );
 
-                                // Fast path: extract post-swap reserves from geyser tx metadata
-                                // (zero RPC latency — reserves come from the same geyser update)
-                                let mut reserves_from_meta: Option<(u64, u64)> = None;
-                                if let Some(meta) = &tx_info.meta {
-                                    // Swap accounts layout:
-                                    // PumpSwap swap instruction account layout (hardcoded):
-                                    // [0]=pool [1]=user [2]=global_config [3]=base_mint [4]=quote_mint
-                                    // [5]=user_base_ata [6]=user_quote_ata
-                                    // [7]=pool_base_vault [8]=pool_quote_vault ...
-                                    // If PumpSwap changes this layout, fallback to RPC fetch.
-                                    if ix_account_keys.len() >= 9 {
-                                        let pool_base_vault = ix_account_keys[7];
-                                        let pool_quote_vault = ix_account_keys[8];
-
-                                        let mut base_r: Option<u64> = None;
-                                        let mut quote_r: Option<u64> = None;
-
-                                        for tb in &meta.post_token_balances {
-                                            let acct_idx = tb.account_index as usize;
-                                            if acct_idx < account_keys.len() {
-                                                let acct = account_keys[acct_idx];
-                                                if let Some(ref ui_amt) = tb.ui_token_amount {
-                                                    if let Ok(amt) = ui_amt.amount.parse::<u64>() {
-                                                        if acct == pool_base_vault {
-                                                            base_r = Some(amt);
-                                                        } else if acct == pool_quote_vault {
-                                                            quote_r = Some(amt);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        if let (Some(br), Some(qr)) = (base_r, quote_r) {
-                                            reserves_from_meta = Some((qr, br));
-                                        }
-                                    }
-                                }
+                                let reserves_from_meta = extract_post_swap_reserves(
+                                    tx_info.meta.as_ref(),
+                                    &ix_account_keys,
+                                    &account_keys,
+                                );
 
                                 let state_clone = state.clone();
                                 let rpc_clone = rpc_client.clone();
@@ -228,4 +195,41 @@ async fn handle_update(
             }
         }
     }
+}
+
+/// Extracts `(quote_reserves, base_reserves)` from post-token balances when present.
+fn extract_post_swap_reserves(
+    meta: Option<&solana_stream_sdk::yellowstone_grpc_proto::prelude::TransactionStatusMeta>,
+    ix_account_keys: &[Pubkey],
+    account_keys: &[Pubkey],
+) -> Option<(u64, u64)> {
+    let meta = meta?;
+    // PumpSwap layout: [7] = pool_base_vault, [8] = pool_quote_vault.
+    if ix_account_keys.len() < 9 {
+        return None;
+    }
+    let pool_base_vault = ix_account_keys[7];
+    let pool_quote_vault = ix_account_keys[8];
+    let mut base_r = None;
+    let mut quote_r = None;
+
+    for tb in &meta.post_token_balances {
+        let Some(&acct) = account_keys.get(tb.account_index as usize) else {
+            continue;
+        };
+        let Some(amt) = tb
+            .ui_token_amount
+            .as_ref()
+            .and_then(|u| u.amount.parse::<u64>().ok())
+        else {
+            continue;
+        };
+        if acct == pool_base_vault {
+            base_r = Some(amt);
+        } else if acct == pool_quote_vault {
+            quote_r = Some(amt);
+        }
+    }
+
+    Some((quote_r?, base_r?))
 }

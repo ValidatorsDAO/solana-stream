@@ -1,9 +1,13 @@
 // GeyserClient gets many updates at once and hands them over one by one. A handler must not
 // notice: what it awaits, its timers and what it keeps are as with the upstream Client.
 const assert = require('node:assert/strict')
+
 const { once } = require('node:events')
+
 const { after, before, test } = require('node:test')
+
 const pair = require('./both-clients.cjs')
+
 const { both, listen, serve, slots, updates } = pair
 
 before(pair.load)
@@ -20,11 +24,13 @@ test('what a handler awaits is done before the next update', async () => {
       await lookUp()
       total = before + 1
     })
+
     const seen = []
     while (seen.at(-1) !== '1000') {
       const [{ slot }] = await once(stream, 'data')
       seen.push(slot.slot)
     }
+
     await new Promise(setImmediate)
     stream.destroy()
     return [total, seen]
@@ -45,6 +51,7 @@ test('a slow reader gets every update before the end or the error', async () => 
       slots(100)(call)
       call.end(code, 'too many')
     })
+
     const client = new GeyserClient(endpoint)
     await client.connect()
     let seen = 0
@@ -55,6 +62,7 @@ test('a slow reader gets every update before the end or the error', async () => 
         assert.equal(slot.slot, String((seen += 1)))
       }
     }
+
     if (code === 0) await read()
     else await assert.rejects(read(), /stream receive failed/)
     assert.equal(seen, 100)
@@ -71,6 +79,7 @@ test('a handler that awaits setImmediate() misses nothing', async () => {
     }
     call.end()
   }
+
   const open = async () => {
     const client = new GeyserClient(await serve(answer))
     await client.connect()
@@ -84,11 +93,13 @@ test('a handler that awaits setImmediate() misses nothing', async () => {
       assert.equal(update.slot.slot, String(slot))
       await new Promise(setImmediate)
     }
+
     const pausing = await open()
     pausing.on('data', () => {
       pausing.pause()
       setImmediate(() => pausing.resume())
     })
+
     const events = await listen(pausing)
     assert.equal(events.length, 501)
     assert.equal(events.at(-1), 'end')
@@ -99,6 +110,7 @@ test('timers run while a slow handler works through many updates', async () => {
   for (const Client of pair.clients) {
     const client = new Client(await serve(slots(200)))
     await client.connect()
+
     const stream = await client.subscribe()
     let ticks = 0
     const timer = setInterval(() => (ticks += 1), 1)
@@ -117,7 +129,9 @@ test('timers run while a slow handler works through many updates', async () => {
 
 test('what an application keeps of an update holds no more than the update', async () => {
   const sent = updates()
+
   const largest = Math.max(...sent.map(({ length }) => length))
+
   const small = sent.at(-2).length
   await both(
     (call) => {

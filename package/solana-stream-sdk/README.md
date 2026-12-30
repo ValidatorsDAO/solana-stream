@@ -71,7 +71,7 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
 - Bounded in-memory queue with drop logging for backpressure safety
 - Update subscriptions by writing a new request to the stream (no reconnect). From Yellowstone gRPC 17 the server ignores `fromSlot` in such a request: only the first request of a stream replays, so open a new stream to replay ([Yellowstone gRPC 17](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/alpenglow.md#yellowstone-grpc-17-agave-44))
 - Optional runtime metrics logging (rates, queue size, drops)
-- Default filters drop vote/failed transactions to reduce traffic
+- Default Geyser filters drop failed transactions (and set `vote: false` for pre-Alpenglow compatibility); target program/account address filters reduce traffic
 
 Tip: start with slots, then add filters as needed. When resuming from `fromSlot`,
 duplicates are expected.

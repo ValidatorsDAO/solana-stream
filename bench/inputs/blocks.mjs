@@ -28,6 +28,7 @@ const u32 = (n) => {
   b.writeUInt32LE(n)
   return b
 }
+
 const u64 = (n) => {
   const b = Buffer.alloc(8)
   b.writeBigUInt64LE(BigInt(n))
@@ -59,6 +60,7 @@ async function getBlock(slot) {
       await sleep(3000 * attempt)
       continue
     }
+
     if (!response.ok) throw new Error(`slot ${slot}: HTTP ${response.status}`)
     const { result, error } = await response.json()
     if (!result) throw new Error(`slot ${slot}: ${JSON.stringify(error)}`)
@@ -84,6 +86,7 @@ function toMessages(transactions, perEntry) {
     ]
     messages.push(u32(message.reduce((n, b) => n + b.length, 0)), ...message)
   }
+
   return Buffer.concat(messages)
 }
 
@@ -104,6 +107,7 @@ for (const want of args.sample ? [manifest.sample] : manifest.blocks) {
     bytes: file.length,
     sha256: createHash('sha256').update(file).digest('hex'),
   }
+
   for (const { version } of taken) got.versions[version]++
   if (args.record) Object.assign(want, got)
   else if (got.sha256 !== want.sha256)
@@ -114,5 +118,6 @@ for (const want of args.sample ? [manifest.sample] : manifest.blocks) {
   writeFileSync(join(out, name), file)
   console.log(`${name}: ${got.transactions} transactions, ${got.bytes} bytes`)
 }
+
 if (args.record)
   writeFileSync(args.manifest, `${JSON.stringify(manifest, null, 2)}\n`)

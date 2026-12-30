@@ -2,96 +2,83 @@
 //! `ledger/src/shred/{filter,merkle}.rs`.
 
 use super::*;
+use bytes::Bytes;
+use solana_hash::Hash;
 
-const DATA: usize = DATA_SHREDS_PER_FEC_BLOCK;
-const TOTAL: usize = DATA + CODING_SHREDS_PER_FEC_BLOCK;
+mod layout;
 
-impl Shred {
-    /// Structural Family 1 checks for a decoded (already sanitized) shred.
-    /// Authenticate the slot leader separately with [`Shred::verify`].
-    pub fn check_simd0504(&self) -> Result<(), ShredError> {
-        if self.proof_size() != PROOF_ENTRIES_FOR_32_32_BATCH {
-            return Err(ShredError::InvalidProofSize(self.proof_size()));
-        }
-        self.check_fixed_fec()
+pub(crate) use layout::FecData;
+use layout::{DATA, TOTAL};
+
+fn fill_common_payload(
+    bytes: &mut [u8],
+    reference: &Shred,
+    chain: &Hash,
+    code_variant: ShredVariant,
+    pos: usize,
+    end: usize,
+    received: Option<&Shred>,
+) {
+    let coding = pos >= DATA;
+    bytes[..SIZE_OF_SIGNATURE].copy_from_slice(reference.signature().as_ref());
+    bytes[end..end + SIZE_OF_MERKLE_ROOT].copy_from_slice(chain.as_ref());
+
+    if coding {
+        let position = pos - DATA;
+        let idx = reference.fec_set_index() + position as u32;
+        bytes[64] = code_variant.into();
+        bytes[65..73].copy_from_slice(&reference.slot().to_le_bytes());
+        bytes[73..77].copy_from_slice(&idx.to_le_bytes());
+        bytes[77..79].copy_from_slice(&reference.version().to_le_bytes());
+        bytes[79..83].copy_from_slice(&reference.fec_set_index().to_le_bytes());
+        bytes[83..85].copy_from_slice(&(DATA as u16).to_le_bytes());
+        bytes[85..87].copy_from_slice(&((TOTAL - DATA) as u16).to_le_bytes());
+        bytes[87..89].copy_from_slice(&(position as u16).to_le_bytes());
     }
 
-    pub(crate) fn check_fixed_fec(&self) -> Result<(), ShredError> {
-        let base = self.fec_set_index();
-        if !base.is_multiple_of(DATA as u32) || self.index() / DATA as u32 != base / DATA as u32 {
-            return Err(ShredError::InvalidErasureShardIndex);
-        }
-        let position = (self.index() - base) as usize;
-        match self {
-            Shred::ShredCode(code) => {
-                let header = code.coding_header;
-                if usize::from(header.num_data_shreds) != DATA
-                    || usize::from(header.num_coding_shreds) != TOTAL - DATA
-                    || usize::from(header.position) != position
-                {
-                    return Err(ShredError::InvalidErasureShardIndex);
-                }
-            }
-            Shred::ShredData(data) if data.data_complete() && position != DATA - 1 => {
-                return Err(ShredError::InvalidShredFlags(data.flags()));
-            }
-            _ => {}
-        }
-        Ok(())
+    if let Some(shred) = received {
+        let start = if coding {
+            SIZE_OF_CODING_SHRED_HEADERS
+        } else {
+            SIZE_OF_SIGNATURE
+        };
+        bytes[start..end].copy_from_slice(&shred.payload()[start..end]);
     }
 }
 
-/// Family 2 data-header constraints shared by ordered reconstruction and
-/// first-arrival observations. Update extrema only after checking the new item.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct FecData {
-    parent: Option<u64>,
-    first_partial: Option<u32>,
-    last_nonempty: Option<u32>,
-    last_complete: Option<bool>,
-}
+fn verify_and_attach_proofs(
+    pos: usize,
+    bytes: &mut [u8],
+    end: usize,
+    received: Option<&Shred>,
+    tree: &[Hash; 2 * TOTAL],
+) -> Result<(), ShredError> {
+    let coding = pos >= DATA;
+    let proof_start = end + SIZE_OF_MERKLE_ROOT;
 
-impl FecData {
-    pub(crate) fn observe(&mut self, data: &ShredData) -> Result<(), ShredError> {
-        self.record(
-            data.index(),
-            data.parent()?,
-            data.data()?.len(),
-            data.capacity()?,
-            data.data_complete(),
-        )
-    }
-
-    fn record(
-        &mut self,
-        index: u32,
-        parent: u64,
-        size: usize,
-        capacity: usize,
-        complete: bool,
-    ) -> Result<(), ShredError> {
-        let partial = size < capacity;
-        let last = index as usize % DATA == DATA - 1;
-        if self.parent.is_some_and(|prev| prev != parent)
-            || (size != 0 && self.first_partial.is_some_and(|first| first < index))
-            || (partial && self.last_nonempty.is_some_and(|end| end > index))
-            || (partial && self.last_complete == Some(false))
-            || (last && !complete && (partial || self.first_partial.is_some()))
+    if let Some(shred) = received {
+        // Extra parity supplied by the caller must match the re-encoding.
+        if shred.payload()[SIZE_OF_SIGNATURE..proof_start] != bytes[SIZE_OF_SIGNATURE..proof_start]
         {
             return Err(ShredError::InconsistentFecSet);
         }
-        self.parent = Some(parent);
-        if partial {
-            self.first_partial = Some(self.first_partial.map_or(index, |prev| prev.min(index)));
-        }
-        if size != 0 {
-            self.last_nonempty = Some(self.last_nonempty.map_or(index, |prev| prev.max(index)));
-        }
-        if last {
-            self.last_complete = Some(complete);
-        }
-        Ok(())
     }
+
+    let mut node = TOTAL + pos;
+    for offset in 0..PROOF_ENTRIES_FOR_32_32_BATCH as usize {
+        let start = proof_start + offset * SIZE_OF_MERKLE_PROOF_ENTRY;
+        let expected = &tree[node ^ 1].as_ref()[..SIZE_OF_MERKLE_PROOF_ENTRY];
+        if let Some(shred) = received {
+            if &shred.payload()[start..start + SIZE_OF_MERKLE_PROOF_ENTRY] != expected {
+                return Err(ShredError::InconsistentFecSet);
+            }
+        } else if !coding {
+            bytes[start..start + SIZE_OF_MERKLE_PROOF_ENTRY].copy_from_slice(expected);
+        }
+        node >>= 1;
+    }
+
+    Ok(())
 }
 
 /// Verify a fixed FEC set against its committed Merkle root and return all 32
@@ -107,6 +94,7 @@ pub fn recover_fec_set<'a>(
     let mut inputs = shreds.into_iter();
     let reference = inputs.next().ok_or(ShredError::TooFewDataShards)?;
     reference.check_simd0504()?;
+
     let resigned = reference.variant().resigned();
     let data_variant = ShredVariant::MerkleData {
         proof_size: PROOF_ENTRIES_FOR_32_32_BATCH,
@@ -116,10 +104,12 @@ pub fn recover_fec_set<'a>(
         proof_size: PROOF_ENTRIES_FOR_32_32_BATCH,
         resigned,
     };
+
     let mut received = [None; TOTAL];
     let chain = reference.chained_merkle_root()?;
     let root = reference.merkle_root()?;
     let mut count = 0;
+
     for shred in std::iter::once(reference).chain(inputs) {
         shred.check_simd0504()?;
         if shred.slot() != reference.slot()
@@ -137,6 +127,7 @@ pub fn recover_fec_set<'a>(
         }
         count += 1;
     }
+
     if count < DATA {
         return Err(ShredError::TooFewDataShards);
     }
@@ -153,50 +144,69 @@ pub fn recover_fec_set<'a>(
         code_variant.proof_size(),
         resigned,
     )?;
-    // Reconstruct in the final payload buffers.
-    let mut payloads: Vec<_> = (0..TOTAL)
-        .map(|pos| {
-            let coding = pos >= DATA;
-            let (size, end) = if coding {
-                (CODE_SHRED_PAYLOAD_SIZE, code_end)
-            } else {
-                (DATA_SHRED_PAYLOAD_SIZE, data_end)
-            };
-            let mut bytes = vec![0u8; size];
-            bytes[..SIZE_OF_SIGNATURE].copy_from_slice(reference.signature().as_ref());
-            bytes[end..end + SIZE_OF_MERKLE_ROOT].copy_from_slice(chain.as_ref());
-            if coding {
-                let position = pos - DATA;
-                bytes[64] = code_variant.into();
-                bytes[65..73].copy_from_slice(&reference.slot().to_le_bytes());
-                bytes[73..77]
-                    .copy_from_slice(&(reference.fec_set_index() + position as u32).to_le_bytes());
-                bytes[77..79].copy_from_slice(&reference.version().to_le_bytes());
-                bytes[79..83].copy_from_slice(&reference.fec_set_index().to_le_bytes());
-                bytes[83..85].copy_from_slice(&(DATA as u16).to_le_bytes());
-                bytes[85..87].copy_from_slice(&((TOTAL - DATA) as u16).to_le_bytes());
-                bytes[87..89].copy_from_slice(&(position as u16).to_le_bytes());
-            }
-            if let Some(shred) = received[pos] {
-                let start = if coding {
-                    SIZE_OF_CODING_SHRED_HEADERS
-                } else {
-                    SIZE_OF_SIGNATURE
-                };
-                bytes[start..end].copy_from_slice(&shred.payload()[start..end]);
-            }
-            bytes
-        })
-        .collect();
-    // Any 32 distinct shards define a unique codeword. Make the other 32 from the first 32, by
-    // position, of those that arrived. The rest of those is made too, and compared below.
+
+    // Two contiguous slabs (data + coding) instead of 64 separate Vec allocations.
+    // The coding slab is dropped as soon as the Merkle tree is checked; reconstructed
+    // data shreds share zero-copy slices of `data_slab`.
+    let mut data_slab = vec![0u8; DATA * DATA_SHRED_PAYLOAD_SIZE];
+    let mut code_slab = vec![0u8; (TOTAL - DATA) * CODE_SHRED_PAYLOAD_SIZE];
+
+    for (pos, bytes) in data_slab
+        .as_chunks_mut::<DATA_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        fill_common_payload(
+            bytes,
+            reference,
+            &chain,
+            code_variant,
+            pos,
+            data_end,
+            received[pos],
+        );
+    }
+    for (offset, bytes) in code_slab
+        .as_chunks_mut::<CODE_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let pos = DATA + offset;
+        fill_common_payload(
+            bytes,
+            reference,
+            &chain,
+            code_variant,
+            pos,
+            code_end,
+            received[pos],
+        );
+    }
+
     let (mut known, mut missing) = (Vec::with_capacity(DATA), Vec::with_capacity(TOTAL - DATA));
-    for (pos, bytes) in payloads.iter_mut().enumerate() {
-        let shard = if pos < DATA {
-            &mut bytes[SIZE_OF_SIGNATURE..data_end]
+    for (pos, bytes) in data_slab
+        .as_chunks_mut::<DATA_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let shard = &mut bytes[SIZE_OF_SIGNATURE..data_end];
+        if received[pos].is_some() && known.len() < DATA {
+            known.push((pos as u8, &*shard));
         } else {
-            &mut bytes[SIZE_OF_CODING_SHRED_HEADERS..code_end]
-        };
+            missing.push((pos as u8, shard));
+        }
+    }
+    for (offset, bytes) in code_slab
+        .as_chunks_mut::<CODE_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let pos = DATA + offset;
+        let shard = &mut bytes[SIZE_OF_CODING_SHRED_HEADERS..code_end];
         if received[pos].is_some() && known.len() < DATA {
             known.push((pos as u8, &*shard));
         } else {
@@ -210,9 +220,22 @@ pub fn recover_fec_set<'a>(
 
     // Binary heap layout: leaves occupy [64,128); the root is at 1.
     let mut tree: [Hash; 2 * TOTAL] = std::array::from_fn(|_| Hash::default());
-    for (pos, bytes) in payloads.iter().enumerate() {
-        let end = if pos < DATA { data_end } else { code_end };
-        tree[TOTAL + pos] = merkle::leaf(&bytes[SIZE_OF_SIGNATURE..end + SIZE_OF_MERKLE_ROOT]);
+    for (pos, bytes) in data_slab
+        .as_chunks::<DATA_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter()
+        .enumerate()
+    {
+        tree[TOTAL + pos] = merkle::leaf(&bytes[SIZE_OF_SIGNATURE..data_end + SIZE_OF_MERKLE_ROOT]);
+    }
+    for (offset, bytes) in code_slab
+        .as_chunks::<CODE_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter()
+        .enumerate()
+    {
+        let pos = DATA + offset;
+        tree[TOTAL + pos] = merkle::leaf(&bytes[SIZE_OF_SIGNATURE..code_end + SIZE_OF_MERKLE_ROOT]);
     }
     for pos in (1..TOTAL).rev() {
         tree[pos] = merkle::join_nodes(tree[2 * pos].as_ref(), tree[2 * pos + 1].as_ref());
@@ -221,38 +244,41 @@ pub fn recover_fec_set<'a>(
         return Err(bad);
     }
 
+    for (pos, bytes) in data_slab
+        .as_chunks_mut::<DATA_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        verify_and_attach_proofs(pos, bytes, data_end, received[pos], &tree)?;
+    }
+    for (offset, bytes) in code_slab
+        .as_chunks_mut::<CODE_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        verify_and_attach_proofs(
+            DATA + offset,
+            bytes,
+            code_end,
+            received[DATA + offset],
+            &tree,
+        )?;
+    }
+    drop(code_slab);
+
+    let data_bytes = Bytes::from(data_slab);
     let mut data_shreds = Vec::with_capacity(DATA);
     let mut layout = FecData::default();
-    for (pos, mut bytes) in payloads.into_iter().enumerate() {
-        let coding = pos >= DATA;
-        let proof_start = (if coding { code_end } else { data_end }) + SIZE_OF_MERKLE_ROOT;
-        if let Some(shred) = received[pos] {
-            // Extra parity supplied by the caller must match the re-encoding.
-            if shred.payload()[SIZE_OF_SIGNATURE..proof_start]
-                != bytes[SIZE_OF_SIGNATURE..proof_start]
-            {
-                return Err(bad);
+
+    for (pos, received_shred) in received.iter().enumerate().take(DATA) {
+        let data = match received_shred {
+            Some(original) => (*original).clone(),
+            None => {
+                let start = pos * DATA_SHRED_PAYLOAD_SIZE;
+                Shred::from_payload_bytes(data_bytes.slice(start..start + DATA_SHRED_PAYLOAD_SIZE))?
             }
-        }
-        let mut node = TOTAL + pos;
-        for offset in 0..PROOF_ENTRIES_FOR_32_32_BATCH as usize {
-            let start = proof_start + offset * SIZE_OF_MERKLE_PROOF_ENTRY;
-            let expected = &tree[node ^ 1].as_ref()[..SIZE_OF_MERKLE_PROOF_ENTRY];
-            if let Some(shred) = received[pos] {
-                if &shred.payload()[start..start + SIZE_OF_MERKLE_PROOF_ENTRY] != expected {
-                    return Err(bad);
-                }
-            } else if !coding {
-                bytes[start..start + SIZE_OF_MERKLE_PROOF_ENTRY].copy_from_slice(expected);
-            }
-            node >>= 1;
-        }
-        if coding {
-            continue;
-        }
-        let data = match received[pos] {
-            Some(original) => original.clone(),
-            None => Shred::new_from_serialized_shred(bytes)?,
         };
         data.check_simd0504()?;
         if data.slot() != reference.slot()
@@ -269,31 +295,6 @@ pub fn recover_fec_set<'a>(
         layout.observe(shred)?;
         data_shreds.push(data);
     }
-    Ok(data_shreds)
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn parent_and_padding_rules_hold_in_both_arrival_orders() {
-        for (one, two) in [
-            ((4, 10, 5, 8, false), (6, 10, 1, 8, false)), // nonempty after partial
-            ((4, 10, 0, 8, false), (31, 10, 8, 8, false)), // padding requires final completion
-            ((4, 10, 8, 8, false), (5, 11, 8, 8, false)), // parent differs
-        ] {
-            for pair in [[one, two], [two, one]] {
-                let mut layout = FecData::default();
-                let mut accepted = 0;
-                for (id, parent, size, cap, end) in pair {
-                    accepted += usize::from(layout.record(id, parent, size, cap, end).is_ok());
-                }
-                assert_eq!(accepted, 1);
-            }
-        }
-        let mut valid = FecData::default();
-        for (idx, len) in [(31, 0), (7, 0), (6, 3), (5, 8)] {
-            valid.record(idx, 10, len, 8, idx == 31).unwrap();
-        }
-    }
+    Ok(data_shreds)
 }

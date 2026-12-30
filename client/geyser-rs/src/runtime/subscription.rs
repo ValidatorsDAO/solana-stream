@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::utils::config::{commitment_from_str, Config};
 use solana_stream_sdk::{
     GeyserSubscribeRequest, GeyserSubscribeRequestFilterAccounts,
@@ -6,39 +8,26 @@ use solana_stream_sdk::{
     GeyserSubscribeRequestFilterTransactions,
 };
 
+fn collect_filters<V, T>(map: &HashMap<String, V>) -> HashMap<String, T>
+where
+    for<'a> T: From<&'a V>,
+{
+    map.iter().map(|(k, v)| (k.clone(), T::from(v))).collect()
+}
+
 pub fn build_subscribe_request(config: &Config) -> GeyserSubscribeRequest {
     GeyserSubscribeRequest {
         commitment: config.commitment.as_deref().map(commitment_from_str),
-        transactions: config
-            .transactions
-            .iter()
-            .map(|(k, v)| (k.clone(), GeyserSubscribeRequestFilterTransactions::from(v)))
-            .collect(),
-        accounts: config
-            .accounts
-            .iter()
-            .map(|(k, v)| (k.clone(), GeyserSubscribeRequestFilterAccounts::from(v)))
-            .collect(),
-        slots: config
-            .slots
-            .iter()
-            .map(|(k, v)| (k.clone(), GeyserSubscribeRequestFilterSlots::from(v)))
-            .collect(),
-        blocks: config
-            .blocks
-            .iter()
-            .map(|(k, v)| (k.clone(), GeyserSubscribeRequestFilterBlocks::from(v)))
-            .collect(),
-        blocks_meta: config
-            .blocks_meta
-            .iter()
-            .map(|(k, v)| (k.clone(), GeyserSubscribeRequestFilterBlocksMeta::from(v)))
-            .collect(),
-        entry: config
-            .entry
-            .iter()
-            .map(|(k, v)| (k.clone(), GeyserSubscribeRequestFilterEntry::from(v)))
-            .collect(),
+        transactions: collect_filters::<_, GeyserSubscribeRequestFilterTransactions>(
+            &config.transactions,
+        ),
+        accounts: collect_filters::<_, GeyserSubscribeRequestFilterAccounts>(&config.accounts),
+        slots: collect_filters::<_, GeyserSubscribeRequestFilterSlots>(&config.slots),
+        blocks: collect_filters::<_, GeyserSubscribeRequestFilterBlocks>(&config.blocks),
+        blocks_meta: collect_filters::<_, GeyserSubscribeRequestFilterBlocksMeta>(
+            &config.blocks_meta,
+        ),
+        entry: collect_filters::<_, GeyserSubscribeRequestFilterEntry>(&config.entry),
         transactions_status: Default::default(),
         block_footer: Default::default(),
         accounts_data_slice: vec![],

@@ -1,8 +1,8 @@
 //! A leader's signature on a shred it does not belong to.
 
 use super::{
-    decoders::{agave_verify_packet, compare, Tally},
     inputs::{by_erasure_batch, Rng},
+    packet::{agave_verify_packet, compare, Tally},
 };
 use solana_entry::entry::Entry;
 use solana_ledger::shred::{self as agave, layout as agave_layout, ProcessShredsStats, Shredder};
@@ -25,6 +25,7 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
     let other = rng.keypair().pubkey();
     let mut stats = ProcessShredsStats::default();
     let capacity = agave::ShredData::capacity(sdk::PROOF_ENTRIES_FOR_32_32_BATCH, false).unwrap();
+
     // One call, three chained batches: two full ones and a resigned last one.
     let entry = Entry::new(&rng.hash(), 1, vec![]);
     let entry_size = wincode::serialized_size(&entry).unwrap() as usize;
@@ -40,6 +41,7 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
             0,
         );
     let chained = by_erasure_batch(data, code);
+
     // The same leader in another slot.
     let unrelated = Shredder::new(2_000, 1_998, 3, 7)
         .unwrap()
@@ -58,18 +60,21 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
         .chain(unrelated.chunk_by(|a, b| a.fec_set_index() == b.fec_set_index()))
         .map(|batch| batch.iter().collect())
         .collect();
+
     assert_eq!(
         batches.len(),
         4,
         "three chained batches and an unrelated one"
     );
     let root = |batch: &[&agave::Shred]| batch[0].merkle_root().unwrap();
+
     for k in 0..2 {
         // The chain the transplant exploits: batch k+1 names batch k's root.
         for shred in &batches[k + 1] {
             assert_eq!(shred.chained_merkle_root().unwrap(), root(&batches[k]));
         }
     }
+
     assert!(batches[2]
         .iter()
         .all(|s| agave_layout::is_retransmitter_signed_variant(s.payload()).unwrap()));
@@ -86,6 +91,7 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
         (2, 3),
     ];
     let (mut rejected, mut tally) = (0, Tally::default());
+
     for (from, to) in moves {
         // A batch has one root, so its data and coding shreds carry the same signature.
         let data = batches[from]
@@ -98,29 +104,39 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
             .find(|s| s.is_code())
             .unwrap()
             .signature();
+
         assert_eq!(data, code);
+
         for (source, signature) in [("data", data), ("coding", code)] {
             for shred in &batches[to] {
                 let leader = leader.pubkey();
+
                 // The genuine shred verifies: only the signature makes it fail below.
                 assert!(shred.verify(&leader));
                 let mut bytes = shred.payload().to_vec();
                 bytes[..64].copy_from_slice(signature.as_ref());
                 let target = if shred.is_data() { "data" } else { "coding" };
                 let what = || {
-                    format!("batch {from} signature from a {source} shred into batch {to} {target} shred {}", shred.index())
+                    format!(
+                        "batch {from} signature from a {source} shred into batch {to} {target} shred {}",
+                        shred.index()
+                    )
                 };
                 let decoded_agave = agave::Shred::new_from_serialized_shred(bytes.clone())
                     .is_ok_and(|s| s.verify(&leader));
                 let decoded_sdk = Shred::new_from_serialized_shred(bytes.as_slice())
                     .is_ok_and(|s| s.verify(&leader));
+
                 assert!(!decoded_agave, "Agave's Shred::verify accepts {}", what());
+
                 assert!(
                     !agave_verify_packet(&bytes, &leader),
                     "Agave's verify_shred_cpu accepts {}",
                     what()
                 );
+
                 assert!(!decoded_sdk, "the SDK's Shred::verify accepts {}", what());
+
                 assert!(
                     !wire::verify_shred(&bytes, &leader),
                     "the SDK's wire::verify_shred accepts {}",
@@ -135,6 +151,7 @@ fn leader_signature_moved_to_another_batch_is_rejected() {
         "transplanted signatures: {rejected} shreds, all rejected by both sides ({} decoded)",
         tally.accepted
     );
+
     assert_eq!(
         tally.accepted, rejected,
         "the shreds still decode; only the signature fails"

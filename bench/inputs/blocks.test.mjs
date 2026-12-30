@@ -32,6 +32,7 @@ test('the same block gives the same file, and another answer is refused', async 
   })
   await new Promise((resolve) => rpc.listen(0, '127.0.0.1', resolve))
   const manifest = join(dir, 'blocks.json')
+
   const run = (out, ...more) =>
     promisify(execFile)(process.execPath, [
       join(import.meta.dirname, 'blocks.mjs'),
@@ -58,6 +59,7 @@ test('the same block gives the same file, and another answer is refused', async 
     ])
     return Buffer.concat([Buffer.from([body.length, 0, 0, 0]), body])
   }
+
   assert.deepEqual(
     readFileSync(join(dir, 'again', '7.entries')),
     Buffer.concat([message('one', 'two'), message('three')]),

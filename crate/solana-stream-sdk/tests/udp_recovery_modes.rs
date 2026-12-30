@@ -32,8 +32,17 @@ fn capture(gzip: &[u8]) -> Vec<UdpDatagram> {
         .chunks_exact(fec_len)
         .flat_map(|fec| {
             let (data, parity) = fec.split_at(32 * DATA_SHRED_PAYLOAD_SIZE);
-            data.chunks_exact(DATA_SHRED_PAYLOAD_SIZE)
-                .chain(parity.chunks_exact(CODE_SHRED_PAYLOAD_SIZE))
+            data.as_chunks::<DATA_SHRED_PAYLOAD_SIZE>()
+                .0
+                .iter()
+                .map(|s| s.as_slice())
+                .chain(
+                    parity
+                        .as_chunks::<CODE_SHRED_PAYLOAD_SIZE>()
+                        .0
+                        .iter()
+                        .map(|s| s.as_slice()),
+                )
         })
         .map(|payload| UdpDatagram {
             from,
@@ -108,7 +117,7 @@ async fn modes_preserve_direct_transactions_and_differ_only_when_data_is_missing
         ] {
             let state = state(&cfg, mode);
             let mut observed = Vec::new();
-            for fec in inputs.chunks_exact(64) {
+            for fec in inputs.as_chunks::<64>().0 {
                 for &index in &order {
                     if let Some((_, payload)) = observe(&state, &cfg, &fec[index]).await {
                         for tx in transactions(payload) {
@@ -189,6 +198,7 @@ impl Burst {
         // starts; measure the *following* transaction including its queue wait.
         let prior = self.receiver.recv_raw().await.unwrap();
         let result = observe(&state, &self.cfg, &prior).await;
+
         assert_eq!(
             matches!(result, Some((_, BlockComponentPayload::BlockMarker { .. }))),
             repair_trigger && mode == RecoveryMode::Recover
@@ -238,6 +248,7 @@ async fn following_transaction_latency() {
             let elapsed = tokio::time::timeout(Duration::from_secs(5), burst.replay(mode, trigger))
                 .await
                 .unwrap();
+
             if trial >= WARMUP {
                 samples[i].push(elapsed.as_nanos());
             }
@@ -246,7 +257,15 @@ async fn following_transaction_latency() {
     for ((mode, trigger), mut ns) in cases.into_iter().zip(samples) {
         ns.sort_unstable();
         let quantiles = [500, 950, 990, 999].map(|p| ns[(ns.len() * p).div_ceil(1000) - 1]);
-        println!("mode={mode:?} preceding={} healthy_send_to_decode_ns(p50,p95,p99,p99.9)={quantiles:?} healthy_delivered={SAMPLES}/{SAMPLES}",
-            if trigger {"repair-threshold"} else {"duplicate-control"});
+        println!(
+            "mode={mode:?} preceding={} \
+             healthy_send_to_decode_ns(p50,p95,p99,p99.9)={quantiles:?} \
+             healthy_delivered={SAMPLES}/{SAMPLES}",
+            if trigger {
+                "repair-threshold"
+            } else {
+                "duplicate-control"
+            }
+        );
     }
 }

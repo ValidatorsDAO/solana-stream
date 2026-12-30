@@ -49,6 +49,7 @@ async function measure(run: typeof runGeyser, slow: boolean) {
         getSlot: async () => ({ slot: '1' }),
         subscribeWithReconnect: async () => {
           connected()
+
           return stream
         },
       }) as unknown as GeyserClient,
@@ -66,10 +67,13 @@ async function measure(run: typeof runGeyser, slow: boolean) {
           completed++
         },
   })
+
   const terminal = assert.rejects(stopped, /RESOURCE_EXHAUSTED/)
   await ready
   await turn()
+
   const event = { type: 'Update', update: { slot: { slot: '42' } } }
+
   const start = performance.now()
   for (let sent = 0; sent < count; ) {
     const end = Math.min(count, sent + burst)
@@ -85,6 +89,7 @@ async function measure(run: typeof runGeyser, slow: boolean) {
   await terminal
   const elapsed = performance.now() - start
   if (!slow) assert.equal(completed, count)
+
   return {
     completed,
     dropped: count - completed,

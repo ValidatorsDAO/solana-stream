@@ -33,6 +33,7 @@ export const createIdleWatchdog = (timeoutMs: number): IdleWatchdog => {
     }
     timer = setTimeout(check, interval)
   })
+
   return {
     heard: () => {
       quietChecks = 0
