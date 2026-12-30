@@ -6,7 +6,8 @@ const { once } = require('node:events')
 
 const http2 = require('node:http2')
 
-let clients, upstream
+let clients
+let upstream
 const load = async () => {
   upstream = await import('@triton-one/yellowstone-grpc')
 

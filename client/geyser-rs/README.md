@@ -71,7 +71,7 @@ Then run `cargo run` as usual.
 
 ## Sample `config.jsonc`
 
-The defaults follow the recommended "drop vote/failed tx" pattern; expand as needed.
+The defaults drop failed transactions and target an example address (`vote: false` is retained for shared-filter compatibility); expand as needed.
 
 ```jsonc
 {

@@ -75,7 +75,6 @@ struct ApiDoc;
 
 // ─── Router ──────────────────────────────────────────────────────────────────
 
-/// Push a notification to logs + webhook (fire-and-forget).
 pub fn build_router(
     state: SharedState,
     rpc_client: Arc<RpcClient>,
@@ -153,8 +152,10 @@ async fn auth_middleware(
 }
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
+
+/// Push a notification to logs + webhook (fire-and-forget).
 fn fire_notification(state: &mut AppState, msg: &str) {
-        state.push_notification(Pubkey::default(), Pubkey::default(), msg.to_string());
+    state.push_notification(Pubkey::default(), Pubkey::default(), msg.to_string());
     if let Some(url) = &state.webhook_url {
         let url = url.clone();
         let discord_msg = msg.to_string();

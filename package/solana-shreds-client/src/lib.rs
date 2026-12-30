@@ -51,6 +51,7 @@ pub struct ShredsStreamOptions {
 #[napi(object)]
 pub struct ShredsStreamStatus {
     /// `"connected"` or `"disconnected"`.
+    #[napi(ts_type = "'connected' | 'disconnected'")]
     pub state: String,
     /// Why the stream stopped, when `state` is `"disconnected"`.
     pub reason: Option<String>,
