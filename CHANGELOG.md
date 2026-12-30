@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.2.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
+- The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
 - `shreds-ts` subscribes again when the stream ends, cannot be opened or falls silent, and logs why. It stopped receiving without a word before. It uses `subscribeShreds`, and its commented example of decoding uses `decodeEntries`.
 - `shreds-rs` subscribes again when the stream ends, fails, falls silent for 30 s or cannot be opened, and logs why. Before, it stopped receiving and kept running.
 - The Release workflow can publish the native Shreds client, from the tarball that the Native Shreds package workflow built and tested on the same commit. The TypeScript SDK now names the published version of the native client that it depends on.
@@ -20,17 +20,27 @@
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
 
-## Native Shreds client 2.4.0
+## TypeScript SDK 4.5.0
 
-- `ShredsQuicNativeClient` is new. It subscribes to ERPC Shreds QUIC (`erpc-shreds-quic-v1`, TLS 1.3 over UDP port 443) with server-side address filters, reconnect backoff, idle timeouts and `close()`, and hands each matched transaction's raw wire bytes (`rawTx`) and static format/delivery tags to Node.js without extra heap allocations.
+- `subscribeShredsQuic` is new. It streams server-filtered Solana transactions over ERPC Shreds QUIC (`erpc-shreds-quic-v1`, TLS 1.3 over UDP port 443) through `ShredsQuicNativeClient` of `@validators-dao/solana-shreds-client` 2.4.0, delivering compact transactions as independent QUIC Datagrams (`0 ms` Head-of-Line blocking) and oversized transactions on unidirectional QUIC streams.
+- `shredsFilter` (`shredsFilter.forAccounts`, `shredsFilter.transactions`) and `toShredsRequest` build server-side address filters shared across `subscribeShreds` and `subscribeShredsQuic`, and `subscribeShreds` accepts an ergonomic `filter` option alongside `request`.
+- `decodeTransaction` decodes a single serialized transaction (`legacy`, `0`, or SIMD-0385 `1`), and `decodeEntries` reads contiguous `v1` instruction headers directly from the input view without scratch allocations.
+
+## Native Shreds client 2.4.0 - 2026-12-30
+
+Published from commit `9acad28a` using npm trusted publishing, with a provenance statement. The registry tarball has SHA-256 `d9f6826c286d7f7ee7f85da18c756b516ef403377f440fce806d87007b377a2e`. [Package](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.4.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/52756496945) · [Build and tests on four platforms](https://github.com/ValidatorsDAO/solana-stream/actions/runs/52753451219)
+
+- `ShredsQuicNativeClient` is new. It subscribes to ERPC Shreds QUIC (`erpc-shreds-quic-v1`, TLS 1.3 over UDP port 443) with server-side address filters, reconnect backoff, idle timeouts and `close()`, and hands each matched transaction's raw wire bytes (`rawTx`) and static format/delivery tags to Node.js without extra intermediate heap allocations.
 - `ShredsClient` now enables transparent `zstd` and `gzip` response decompression on Shredstream gRPC (`SubscribeEntries`) via `solana-stream-sdk` 6.3.0.
 
-## Rust SDK 6.3.0
+## Rust SDK 6.3.0 - 2026-12-30
+
+Published from commit `9acad28a` using crates.io trusted publishing. The registry archive has SHA-256 `681af5ba401fae3d7f0e1a2936dde4b3205eb34d15b6404e497657751f33b0d1`. [Crate](https://crates.io/crates/solana-stream-sdk/6.3.0) · [GitHub Release](https://github.com/ValidatorsDAO/solana-stream/releases/tag/v6.3.0) · [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/52753456675)
 
 - `ShredsQuicClient`, `ShredsQuicEndpointBuilder`, `ShredsQuicBuilder` and `ShredsQuicSubscription` are new. They connect to ERPC Shreds QUIC (`erpc-shreds-quic-v1`, TLS 1.3 over UDP port 443) and yield server-filtered Solana transactions (`Legacy`, `V0` and SIMD-0385 `V1`) across RFC 9221 QUIC Datagrams and unidirectional fallback streams with `O(1)` signature extraction (`signature_bs58()`) and `decode_transaction`.
-- `ShredsFilter` and `ShredsTxFilter` provide unified server-side address filter builders (`account_include`, `account_exclude`, `account_required`, `signature`, `accounts.account`, and optional Geyser-compatible `vote`) shared across `ShredstreamClient::subscribe_with_filter` and `ShredsQuicClient::connect_with_filter`.
+- `ShredsFilter` and `ShredsTxFilter` provide unified server-side address filter builders (`account_include`, `account_exclude`, `account_required`, `signature`, `accounts.account`, and optional Geyser-compatible `vote`) shared across `ShredstreamClient::subscribe_with_filter` and `ShredsQuicClient::connect_with_filter`. `SubscribeRequestFilterTransactions` adds optional `vote` and `signature` fields (`..Default::default()` continues to initialize unspecified fields).
 - `ShredstreamClient::connect` automatically negotiates `zstd` and `gzip` frame decompression on `SubscribeEntries`.
-- `udp`: 32:32 erasure recovery now allocates two contiguous 64 KB slabs instead of 64 per-shred vectors (`68 -> 5–6` heap allocations per recovered FEC set).
+- `udp`: 32:32 erasure recovery now allocates two contiguous slabs (`38,496 B` data + `39,296 B` coding, `~78 KB` total) instead of 64 per-shred vectors (`68 -> 5–6` heap allocations per recovered FEC set).
 
 ## TypeScript SDK 4.4.0 - 2026-12-25
 

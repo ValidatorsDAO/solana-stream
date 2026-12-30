@@ -4,7 +4,7 @@
 
 **Real-time Solana data for Rust and TypeScript.**
 
-Build indexers, monitors, and event-driven applications with **Geyser gRPC**, **Shreds gRPC**, or **UDP Shreds**. One open-source repository with SDKs, working clients, and protocol migration guides.
+Build indexers, monitors, and event-driven applications with **Geyser gRPC**, **Shreds gRPC**, **Shreds QUIC**, or **UDP Shreds**. One open-source repository with SDKs, working clients, and protocol migration guides.
 
 [![Rust crate](https://img.shields.io/crates/v/solana-stream-sdk?label=Rust%20crate)](https://crates.io/crates/solana-stream-sdk)
 [![TypeScript package](https://img.shields.io/npm/v/@validators-dao/solana-stream-sdk?label=TypeScript%20npm)](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk)
@@ -18,6 +18,7 @@ Build indexers, monitors, and event-driven applications with **Geyser gRPC**, **
 | --- | --- | --- | --- |
 | **Geyser gRPC** | Structured transactions, accounts, slots, and blocks with server-side filters and resilient subscriptions | Rust / TypeScript | [Rust](client/geyser-rs/README.md) · [TypeScript](client/geyser-ts/README.md) |
 | **Shreds gRPC** | Receiving and decoding shred-derived entries over gRPC with server-side address filtering and `zstd` frame decompression | Rust / TypeScript | [Rust](client/shreds-rs/README.md) · [TypeScript](client/shreds-ts/README.md) |
+| **Shreds QUIC** | Filtered Solana transactions over QUIC on UDP port 443 (TLS 1.3) with `0 ms` Head-of-Line blocking (`1 tx = 1 QUIC Datagram`) | Rust / TypeScript | [Rust](crate/solana-stream-sdk/README.md#shredsquicclient--shredsfilter) · [TypeScript](package/solana-stream-sdk/README.md#server-side-filtering--shreds-quic) |
 | **UDP Shreds** | Packet-level Solana data for latency-sensitive custom processing, where packet loss and incomplete data can be handled | Rust | [Receiver](client/shreds-udp-rs/README.md) · [Integration guide](docs/udp-shreds.md) |
 
 **New to Solana streams? Start with Geyser gRPC.** It offers structured updates and supported subscription filters. Choose Shreds when you need the lower-level data path and understand the trade-offs.
@@ -44,7 +45,7 @@ pnpm -F geyser-ts dev
 
 The example includes reconnect handling, stream resumption, bounded processing, and transaction/account handlers. [Configuration and application hooks](client/geyser-ts/README.md).
 
-For an existing TypeScript project, install the published library with `pnpm add @validators-dao/solana-stream-sdk@4.4.0`. Name the version: without one, pnpm 11 and 12 take the newest that is more than 24 hours old. See the [package API and examples](package/solana-stream-sdk/README.md).
+For an existing TypeScript project, install the published library with `pnpm add @validators-dao/solana-stream-sdk@4.5.0`. Name the version: without one, pnpm 11 and 12 take the newest that is more than 24 hours old. See the [package API and examples](package/solana-stream-sdk/README.md).
 
 ### 2. Rust: run the Shreds gRPC client
 
@@ -60,7 +61,7 @@ cp .env.example .env
 cargo run
 ```
 
-For a Rust application, add `solana-stream-sdk = "6.2.0"` to your `Cargo.toml`, then follow the [Shreds example](client/shreds-rs/README.md) or [Geyser example](client/geyser-rs/README.md).
+For a Rust application, add `solana-stream-sdk = "6.3.0"` to your `Cargo.toml`, then follow the [Shreds example](client/shreds-rs/README.md) or [Geyser example](client/geyser-rs/README.md).
 
 ### 3. Rust: receive UDP Shreds
 
@@ -86,17 +87,17 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 
 ## Versions and compatibility
 
-| Package | Published version (as of 2026-12-25) | Notes |
+| Package | Published version (as of 2026-12-30) | Notes |
 | --- | --- | --- |
-| [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/6.2.0) (Rust) | **6.2.0** | Repairs UDP shreds with SIMD instructions and without inverting a matrix. Agave 4.5.2 crates, with `solana-transaction` and `solana-message` 6. [v6 migration](docs/migration-v6.md) · [UDP guide](docs/udp-shreds.md) |
-| [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.4.0** | `GeyserClient` takes every update that has arrived at once, and keeps up with three to four times as many as the official client. [Changes](CHANGELOG.md#typescript-sdk-440---2026-12-25) |
-| [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.3.0) (Node native) | **2.3.0** | Shreds gRPC entries as bytes or as JSON, with a status callback, reconnecting and `close()`. Geyser updates in batches. The TypeScript SDK 4.4.0 installs it. Includes native binaries for Linux and macOS on x64 and ARM64. |
+| [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/6.3.0) (Rust) | **6.3.0** | `ShredsQuicClient`, unified `ShredsFilter` builders across Shredstream gRPC and Shreds QUIC, automatic `zstd`/`gzip` gRPC decompression, and two-slab UDP FEC recovery on Agave 4.5.2 crates. [v6 migration](docs/migration-v6.md) · [UDP guide](docs/udp-shreds.md) |
+| [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.5.0** | `subscribeShredsQuic`, unified `shredsFilter` / `toShredsRequest`, `decodeTransaction`, zero-scratch `v1` instruction header decoding, and `zstd` Shreds gRPC decompression. [Changes](CHANGELOG.md#typescript-sdk-450) |
+| [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.4.0) (Node native) | **2.4.0** | `ShredsQuicNativeClient`, Shreds gRPC `zstd` decompression, binary/JSON entry streams, and batched Geyser updates. The TypeScript SDK 4.5.0 installs it. Includes native binaries for Linux and macOS on x64 and ARM64. |
 
 The packages follow independent version lines. Check the package-registry badges above for newer releases. Rust SDK 6 requires Rust **1.99.1+**. TypeScript requires Node.js **22+**.
 
 ### Important behavior
 
-- **Server-side Shreds & Geyser gRPC filters:** Shreds gRPC supports pre-execution server-side transaction address filtering (`accountInclude`, `accountExclude`, `accountRequired`, `signature`) and static `accounts.account` matching at `Processed` commitment; post-execution status (`failed`) and account data filters require Geyser gRPC.
+- **Server-side Shreds gRPC, Shreds QUIC & Geyser gRPC filters:** Shreds gRPC and Shreds QUIC support pre-execution server-side transaction address filtering (`accountInclude`, `accountExclude`, `accountRequired`, `signature`) and static `accounts.account` matching at `Processed` commitment; post-execution status (`failed`) and account data filters require Geyser gRPC.
 - **UDP is not finality:** Packets may be lost or out of order, and observations may contain failed transactions. The sample UDP receive loop does **not verify leader signatures** by default. See [verification guidance](docs/migration-v5.md#leader-signatures).
 - **Reconnects may replay data:** Handle `Disconnected` events, discard partial-bank state, and make application processing idempotent.
 - **Flow control is not a server-limit bypass:** Larger HTTP/2 receive windows do not fix a slow consumer or override upstream constraints.
@@ -106,7 +107,7 @@ The packages follow independent version lines. Check the package-registry badges
 | Topic | Guide |
 | --- | --- |
 | Geyser gRPC | [TypeScript client](client/geyser-ts/README.md) · [Rust client](client/geyser-rs/README.md) |
-| Shreds gRPC | [TypeScript client](client/shreds-ts/README.md) · [Rust client](client/shreds-rs/README.md) |
+| Shreds gRPC & QUIC | [TypeScript client](client/shreds-ts/README.md) · [Rust client](client/shreds-rs/README.md) · [TypeScript QUIC & filters](package/solana-stream-sdk/README.md#server-side-filtering--shreds-quic) · [Rust QUIC & filters](crate/solana-stream-sdk/README.md#shredsquicclient--shredsfilter) |
 | UDP Shreds | [Integration and operational guide](docs/udp-shreds.md) · [Rust receiver sample](client/shreds-udp-rs/README.md) |
 | Protocol upgrades | [Rust v6 migration](docs/migration-v6.md) · [v5 migration](docs/migration-v5.md) · [v4 migration](docs/migration-v4.md) · [Alpenglow](docs/alpenglow.md) · [Transaction v1](docs/transaction-v1.md) |
 | Performance | [Benchmarks and gRPC flow control](docs/performance.md) |

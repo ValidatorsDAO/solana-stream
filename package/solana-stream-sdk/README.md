@@ -32,6 +32,13 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
   <img src="https://storage.slv.dev/PoweredBySolana.svg" alt="Powered By Solana" width="200px" height="95px">
 </a>
 
+## What's New in v4.5.0
+
+- `subscribeShredsQuic` streams server-filtered Solana transactions over **ERPC Shreds QUIC** (`erpc-shreds-quic-v1`, TLS 1.3 over UDP port 443) with `0 ms` Head-of-Line blocking (`1 tx = 1 QUIC Datagram`, spilling oversized transactions automatically to unidirectional QUIC streams), backed by `ShredsQuicNativeClient` in `@validators-dao/solana-shreds-client` `2.4.0`.
+- `shredsFilter` (`shredsFilter.forAccounts([...])`, `shredsFilter.transactions({...})`) and `toShredsRequest` build server-side address filters (`accountInclude`, `accountExclude`, `accountRequired`, `signature`, `accounts`, and optional Geyser-compatible `vote`) shared across `subscribeShreds` (gRPC) and `subscribeShredsQuic` (QUIC).
+- `decodeTransaction` decodes a single raw Solana transaction (`legacy`, `v0`, or SIMD-0385 `v1`), such as `tx.rawTx` from `subscribeShredsQuic`, and `decodeEntries` reads contiguous SIMD-0385 `v1` instruction headers directly from the input view without intermediate scratch arrays.
+- `subscribeShreds` negotiates transparent `zstd` and `gzip` frame decompression on Shredstream gRPC (`SubscribeEntries`).
+
 ## What's New in v4.4.0
 
 - `GeyserClient` takes every update that has arrived at once, where the upstream client asks for each on its own. A busy stream costs about a third of the CPU time, and your handler keeps up with three to four times as many updates ([numbers](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/performance.md#geyser-updates-to-your-handler)). Your code stays the same: the methods, streams, updates, options and errors are those of the upstream client.
@@ -113,7 +120,7 @@ Or with pnpm:
 pnpm add @validators-dao/solana-stream-sdk
 ```
 
-In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.4.0`. Without a version, pnpm 11 and 12 take the newest that is more than 24 hours old.
+In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.5.0`. Without a version, pnpm 11 and 12 take the newest that is more than 24 hours old.
 
 ## Usage
 
