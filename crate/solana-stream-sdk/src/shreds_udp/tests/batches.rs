@@ -162,12 +162,14 @@ async fn segment_cleanup_covers_every_fec_in_the_component() {
                 ready = Some(segment);
             }
         }
+
         let ready = ready.unwrap();
         if success {
             state.complete_segment(&ready).await;
         } else {
             state.suppress_segment(&ready).await;
         }
+
         assert_eq!(state.shred_buffer.lock().await.resident, 0);
         let recent = state.recent.lock().await;
         let history = if success {
@@ -203,10 +205,12 @@ fn recovery_runs_only_for_missing_data_or_an_unchecked_full_set() {
     for shred in &shreds[..32] {
         batch.insert_data_shred(shred.clone(), &metrics);
     }
+
     for shred in &shreds[32..] {
         batch.insert_code_shred(shred.clone(), &metrics);
         assert!(!batch.needs_recovery(false), "late parity after all data");
     }
+
     for success in [true, false] {
         let mut batch = ShredBatch::default();
         for shred in &shreds[..31] {
@@ -222,6 +226,7 @@ fn recovery_runs_only_for_missing_data_or_an_unchecked_full_set() {
             assert_eq!(inputs.len(), 33, "revalidate the received parity");
             assert!(retry_ticket.is_none());
         }
+
         assert!(batch.take_recovery_inputs(true).is_none());
     }
 }
@@ -276,6 +281,7 @@ async fn evicting_fec_status_cannot_mix_roots_in_a_retained_slot() {
                     .await
                     .is_none());
             }
+
             let decoded = decode_udp_datagram(&raw, &state, &cfg).await.unwrap();
             assert!(!matches!(
                 insert_shred(decoded, &raw, &state, &cfg, &policy).await,
@@ -291,6 +297,7 @@ async fn evicting_fec_status_cannot_mix_roots_in_a_retained_slot() {
                     .await;
             }
         }
+
         let slots = state.slot_data_buffer.lock().await;
         assert_eq!(slots.entries.values().next().unwrap().data_shreds.len(), 1);
     }

@@ -31,6 +31,7 @@ impl ShredMetrics {
     pub fn block_marker_count(&self, kind: BlockMarkerKind) -> u64 {
         self.block_marker_counter(kind).load(Ordering::Relaxed)
     }
+
     fn block_marker_counter(&self, kind: BlockMarkerKind) -> &AtomicU64 {
         match kind {
             BlockMarkerKind::BlockFooter => &self.block_marker_footer,
@@ -40,6 +41,7 @@ impl ShredMetrics {
             BlockMarkerKind::Unknown => &self.block_marker_unknown,
         }
     }
+
     pub(super) fn inc_block_marker(&self, kind: BlockMarkerKind) {
         self.block_marker_counter(kind)
             .fetch_add(1, Ordering::Relaxed);

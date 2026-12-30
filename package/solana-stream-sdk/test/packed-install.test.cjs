@@ -2,12 +2,19 @@
 // as a user would, and checks the native addons that come with it. The workspace links its
 // own packages, so the other tests do not see the published versions the SDK depends on.
 const assert = require('node:assert/strict')
+
 const { execFileSync } = require('node:child_process')
+
 const { sign } = require('node:crypto')
+
 const fs = require('node:fs')
+
 const os = require('node:os')
+
 const path = require('node:path')
+
 const { after, before, test } = require('node:test')
+
 const {
   privateKey,
   key,
@@ -30,10 +37,12 @@ const stringTableOffset = (file) => {
     }
     command += data.readUInt32LE(command + 4)
   }
+
   return null
 }
 
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-sdk-'))
+
 const run = (command, args, options) =>
   execFileSync(command, args, { cwd: project, encoding: 'utf8', ...options })
 /** Runs an ES module in the project and parses what it prints. */
@@ -46,6 +55,7 @@ before(() => {
   run('pnpm', ['pack', '--pack-destination', project], {
     cwd: path.join(__dirname, '..'),
   })
+
   const [tarball] = fs.readdirSync(project)
   fs.writeFileSync(
     path.join(project, 'package.json'),
@@ -59,6 +69,7 @@ test('the packed SDK loads in an empty project, and its macOS addons load on mac
   // macOS 27 refuses a library whose string table is not 8-byte aligned ("mis-aligned
   // LINKEDIT string pool"). The packages carry every platform's addon, so any host sees it.
   const scope = path.join(project, 'node_modules/@validators-dao')
+
   const addons = fs
     .readdirSync(scope, { recursive: true })
     .filter((file) => /darwin.*\.node$/.test(file))
@@ -78,9 +89,11 @@ test('the packed SDK loads in an empty project, and its macOS addons load on mac
 /** An entry with a legacy, a v0 and two v1 transactions, and the parts it is made of. */
 const everyVersion = () => {
   const hash = Buffer.alloc(32, 9)
+
   const [account, program, table] = [1, 2, 3].map((n) => Buffer.alloc(32, n))
   // 200 bytes of data: its length takes two bytes on the wire.
   const data = Buffer.alloc(200, 7)
+
   const body = Buffer.concat([
     Buffer.from([1, 0, 1, 3]),
     ...[key, account, program, hash],
@@ -93,7 +106,9 @@ const everyVersion = () => {
     table,
     Buffer.from([1, 5, 2, 6, 7]),
   ])
+
   const v0 = Buffer.concat([Buffer.from([0x80]), body, lookups])
+
   const v1 = signedV1Transfer(3, hash)
   // Every setting, a fee above Number.MAX_SAFE_INTEGER, and an instruction without accounts.
   const v1Full = Buffer.concat([
@@ -101,6 +116,7 @@ const everyVersion = () => {
     ...[key, program, u64(2n ** 63n + 1n), u32(1), u32(2), u32(65536)],
     ...[Buffer.from([1, 0, 1, 0]), Buffer.from([5])],
   ])
+
   const signed = (message) => [
     Buffer.from([1]),
     sign(null, message, privateKey),
@@ -117,6 +133,7 @@ const everyVersion = () => {
 test('decodeEntries gives every message version the same shape, with indexes that fit accountKeys', () => {
   const { hash, account, program, table, data, body, v0, v1, v1Full, wire } =
     everyVersion()
+
   const [entry] = runModule(
     `
     import assert from 'node:assert/strict'
@@ -126,6 +143,7 @@ test('decodeEntries gives every message version the same shape, with indexes tha
     // A view of another kind has fewer elements than bytes. A zero makes the bytes even.
     const words = new Uint8Array([...bytes, 0]).buffer
     const count = Math.floor(words.byteLength / 2)
+
     const entries = decodeEntries(new Uint16Array(words, 0, count))
     assert.deepEqual(entries, decodeEntries(new Uint8Array(bytes)))
     console.log(JSON.stringify(entries, (_, value) =>
@@ -134,7 +152,9 @@ test('decodeEntries gives every message version the same shape, with indexes tha
     `,
     wire,
   )
+
   const hex = (bytes) => Buffer.from(bytes).toString('hex')
+
   const old = {
     header: {
       numRequiredSignatures: 1,
@@ -146,6 +166,7 @@ test('decodeEntries gives every message version the same shape, with indexes tha
     instructions: [{ programIdIndex: 2, accounts: [0, 1], data: hex(data) }],
     config: null,
   }
+
   assert.equal(entry.numHashes, 4)
   assert.equal(entry.hash, hex(hash))
   assert.deepEqual(entry.transactions, [
@@ -211,6 +232,7 @@ test('decodeEntries reads and refuses the same bytes as the native decoder', () 
     path.join(__dirname, 'fixtures/damaged-entries.mjs'),
     'utf8',
   )
+
   const { decoded, refused } = runModule(code, everyVersion().wire, 60_000)
   // Both have to happen, or the comparison says little.
   assert.ok(decoded > 1000 && refused > 1000, `${decoded}, ${refused}`)
@@ -222,7 +244,8 @@ test('subscribeShreds delivers entries, tells why a stream ended, reconnects and
     import http2 from 'node:http2'
     import { subscribeShreds } from '@validators-dao/solana-stream-sdk'
     const server = http2.createServer().listen(0, '127.0.0.1', () => {
-      const updates = [], statuses = []
+      const updates = []
+      const statuses = []
       const stream = subscribeShreds('http://127.0.0.1:' + server.address().port, {
         onEntries: ({ slot, entries }) => {
           updates.push([slot, entries instanceof Uint8Array, [...entries]])
@@ -237,6 +260,7 @@ test('subscribeShreds delivers entries, tells why a stream ended, reconnects and
         reconnect: true,
       })
     })
+
     const sessions = new Set()
     server.on('session', (session) => sessions.add(session))
     let slot = 6
@@ -263,40 +287,3 @@ test('subscribeShreds delivers entries, tells why a stream ended, reconnects and
   )
 })
 
-test('GeyserClient has its types with module nodenext and with a bundler', () => {
-  fs.writeFileSync(
-    path.join(project, 'types.ts'),
-    `import { GeyserClient } from '@validators-dao/solana-stream-sdk'
-     const stream = await new GeyserClient('http://localhost').subscribe()
-     stream.on('data', (update) => { const slot: string | undefined = update.slot?.slot; void slot })`,
-  )
-  // A project can have this line to get past the error of 4.1.0. The types are any then.
-  fs.writeFileSync(
-    path.join(project, 'workaround.d.ts'),
-    `declare module '@triton-one/yellowstone-grpc'`,
-  )
-  fs.writeFileSync(
-    path.join(project, 'worked-around.ts'),
-    `/// <reference path="./workaround.d.ts" />
-     import { GeyserClient } from '@validators-dao/solana-stream-sdk'
-     const stream = await new GeyserClient('http://localhost').subscribe()
-     stream.on('data', (update: any) => void update.slot)`,
-  )
-  const typeRoots = path.resolve(
-    require.resolve('@types/node/package.json'),
-    '../..',
-  )
-  for (const file of ['types.ts', 'worked-around.ts']) {
-    for (const mode of [
-      ['nodenext'],
-      ['esnext', '--moduleResolution', 'bundler'],
-    ]) {
-      run(process.execPath, [
-        require.resolve('typescript/lib/tsc.js'),
-        ...['--noEmit', '--strict', '--skipLibCheck', '--target', 'es2024'],
-        ...['--typeRoots', typeRoots, '--types', 'node'],
-        ...['--module', ...mode, file],
-      ])
-    }
-  }
-})

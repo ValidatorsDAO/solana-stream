@@ -96,7 +96,8 @@ export const subscribeShredsQuic = (
   const NativeQuicClient = nativeShreds.ShredsQuicNativeClient
   if (typeof NativeQuicClient !== 'function') {
     throw new Error(
-      'subscribeShredsQuic requires @validators-dao/solana-shreds-client with ShredsQuicNativeClient support (>= 2.4.0).',
+      'subscribeShredsQuic requires @validators-dao/solana-shreds-client ' +
+        'with ShredsQuicNativeClient support (>= 2.4.0).',
     )
   }
 

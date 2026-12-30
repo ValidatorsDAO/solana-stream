@@ -44,7 +44,8 @@ test('shredsFilter builders and toShredsRequest produce canonical SubscribeEntri
     },
   )
 
-  // Geyser-compatible `vote` field passes through when explicitly provided (alone or combined), and stays omitted otherwise:
+  // Geyser-compatible `vote` field passes through when explicitly provided,
+  // and stays omitted otherwise:
   assert.deepEqual(toShredsRequest({}), {})
   assert.deepEqual(
     toShredsRequest({ vote: false }),

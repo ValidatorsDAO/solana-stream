@@ -1,19 +1,43 @@
 //! NAPI-RS bindings for Shreds QUIC v1 (`erpc-shreds-quic-v1`).
 
 use napi::{
-    bindgen_prelude::{spawn, Function, Unknown},
+    bindgen_prelude::{spawn, Function, ToNapiValue, TypeName, Uint8ArraySlice, Unknown},
+    sys,
     threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
     tokio::time,
-    Error, Result,
+    Env, Error, Result, ValueType,
 };
 use napi_derive::napi;
-use solana_stream_sdk::{ShredsFilter, ShredsQuicClient};
-use std::time::{Duration, Instant};
+use solana_stream_sdk::{ShredsFilter, ShredsQuicClient, ShredsQuicTransaction};
+use std::time::Duration;
 
 use crate::{
-    check_function, describe, install_rustls_provider, request, Bytes, ShredsStream,
-    ShredsStreamStatus, StatusCallback, IDLE_TIMEOUT, RETRY_MAX, RETRY_MIN,
+    check_function, install_rustls_provider, request,
+    stream::{describe, notify_status, resolve_idle_timeout, run_with_reconnect},
+    ShredsStream, ShredsStreamStatus, StaticStr, StatusCallback, IDLE_TIMEOUT,
 };
+
+/// Passes `ShredsQuicTransaction::raw_tx` straight into a JS-owned `Uint8Array` without an
+/// intermediate Rust `Vec<u8>` allocation or extra `memcpy`.
+pub struct RawTxBytes(ShredsQuicTransaction);
+
+impl TypeName for RawTxBytes {
+    fn type_name() -> &'static str {
+        "Uint8Array"
+    }
+
+    fn value_type() -> ValueType {
+        ValueType::Object
+    }
+}
+
+impl ToNapiValue for RawTxBytes {
+    unsafe fn to_napi_value(env: sys::napi_env, value: Self) -> Result<sys::napi_value> {
+        let array = Uint8ArraySlice::copy_from(&Env::from_raw(env), value.0.raw_tx.as_ref())?;
+        // SAFETY: the caller gives a valid `env`, and the array was made in it.
+        unsafe { ToNapiValue::to_napi_value(env, array) }
+    }
+}
 
 #[napi(object)]
 pub struct ShredsQuicStreamOptions {
@@ -40,12 +64,12 @@ pub struct ShredsQuicTxUpdate {
     pub entry_index: u32,
     pub tx_index: u32,
     #[napi(ts_type = "'legacy' | 'v0' | 'v1'")]
-    pub format: String,
+    pub format: StaticStr,
     pub is_vote: bool,
     #[napi(ts_type = "'datagram' | 'uniStream'")]
-    pub delivery: String,
+    pub delivery: StaticStr,
     #[napi(ts_type = "Uint8Array")]
-    pub raw_tx: Bytes,
+    pub raw_tx: RawTxBytes,
 }
 
 type QuicTxCallback = ThreadsafeFunction<ShredsQuicTxUpdate>;
@@ -57,6 +81,7 @@ fn decode_hex_32(hex_str: &str) -> Result<[u8; 32]> {
             "pinnedEd25519PubkeyHex must be exactly 64 hex characters",
         ));
     }
+
     let mut out = [0u8; 32];
     for (idx, chunk) in trimmed.as_bytes().chunks_exact(2).enumerate() {
         let s = std::str::from_utf8(chunk)
@@ -127,14 +152,14 @@ impl ShredsQuicNativeClient {
             options
                 .as_ref()
                 .and_then(|o| o.connect_timeout_ms)
-                .unwrap_or(5_000)
-                .max(100),
+                .unwrap_or(5_000),
         ));
-        let idle_timeout = match options.as_ref().and_then(|o| o.idle_timeout_ms) {
-            Some(0) => Duration::MAX,
-            Some(ms) => Duration::from_millis(u64::from(ms)),
-            None => IDLE_TIMEOUT,
-        };
+        let idle_timeout = resolve_idle_timeout(
+            options.as_ref().and_then(|o| o.idle_timeout_ms),
+            true,
+            IDLE_TIMEOUT,
+        )
+        .unwrap_or(Duration::MAX);
 
         let runner = QuicStreamRunner {
             endpoint: self.endpoint.clone(),
@@ -170,36 +195,13 @@ struct QuicStreamRunner {
 
 impl QuicStreamRunner {
     async fn run(self) {
-        let mut delay = RETRY_MIN;
-        loop {
-            let started = Instant::now();
-            let reason = match self.stream_once().await {
-                Ok(()) => "the server ended the stream".to_string(),
-                Err(reason) => reason,
-            };
-            if started.elapsed() > RETRY_MAX {
-                delay = RETRY_MIN;
-            }
-            if self.on_status_callback.is_none() {
-                eprintln!("Shreds QUIC stream error: {reason}");
-            }
-            self.notify(ShredsStreamStatus {
-                state: "disconnected".to_string(),
-                reason: Some(reason),
-                retry_in_ms: self.reconnect.then_some(delay.as_millis() as u32),
-            });
-            if !self.reconnect {
-                return;
-            }
-            time::sleep(delay).await;
-            delay = (delay * 2).min(RETRY_MAX);
-        }
-    }
-
-    fn notify(&self, status: ShredsStreamStatus) {
-        if let Some(callback) = &self.on_status_callback {
-            callback.call(status, ThreadsafeFunctionCallMode::NonBlocking);
-        }
+        run_with_reconnect(
+            "Shreds QUIC stream error",
+            self.reconnect,
+            self.on_status_callback.as_ref(),
+            || self.stream_once(),
+        )
+        .await;
     }
 
     async fn stream_once(&self) -> std::result::Result<(), String> {
@@ -215,16 +217,20 @@ impl QuicStreamRunner {
         if self.allow_self_signed {
             builder = builder.accept_self_signed_ed25519(self.pinned);
         }
+
         let mut sub = builder
             .connect()
             .await
             .map_err(|e| format!("Connection error: {}", describe(&e)))?;
 
-        self.notify(ShredsStreamStatus {
-            state: "connected".to_string(),
-            reason: None,
-            retry_in_ms: None,
-        });
+        notify_status(
+            self.on_status_callback.as_ref(),
+            ShredsStreamStatus {
+                state: "connected".to_string(),
+                reason: None,
+                retry_in_ms: None,
+            },
+        );
 
         while let Some(tx) = time::timeout(self.idle_timeout, sub.next())
             .await
@@ -235,10 +241,10 @@ impl QuicStreamRunner {
                 slot: tx.slot as i64,
                 entry_index: tx.entry_index,
                 tx_index: u32::from(tx.tx_index),
-                format: tx.format.as_str().to_owned(),
+                format: StaticStr(tx.format.as_str()),
                 is_vote: tx.is_vote,
-                delivery: tx.delivery.as_str().to_owned(),
-                raw_tx: Bytes(tx.raw_tx.to_vec()),
+                delivery: StaticStr(tx.delivery.as_str()),
+                raw_tx: RawTxBytes(tx),
             };
             self.on_receive_callback
                 .call(Ok(update), ThreadsafeFunctionCallMode::NonBlocking);

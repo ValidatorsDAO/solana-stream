@@ -83,6 +83,8 @@ for (const [name, list] of times) {
   const sorted = [...list].sort((a, b) => a - b)
   const median = sorted[Math.floor(sorted.length / 2)]
   console.log(
-    `${name.padEnd(10)} median ${median.toFixed(0)} ms for ${N} events = ${((N / median) * 1000 / 1e6).toFixed(2)} M events/s (min ${sorted[0].toFixed(0)}, max ${sorted[sorted.length - 1].toFixed(0)})`,
+    `${name.padEnd(10)} median ${median.toFixed(0)} ms for ${N} events = ` +
+      `${(((N / median) * 1000) / 1e6).toFixed(2)} M events/s ` +
+      `(min ${sorted[0].toFixed(0)}, max ${sorted[sorted.length - 1].toFixed(0)})`,
   )
 }

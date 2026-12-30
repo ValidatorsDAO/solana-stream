@@ -32,6 +32,7 @@ async function main(rate = 0, rounds = 3, method = 'subscribe') {
   const folder = mkdtempSync(join(tmpdir(), 'geyser-bench-'))
   const file = join(folder, 'case.json')
   const live = { live: 1, until: 5_000_000 }
+
   if (+rate) live.per_second = Math.ceil(rate / TRANSACTIONS)
   const result = { slots: [[1, 1]], missed: false }
   const about = 'Transactions at a fixed rate, or as fast as they are taken.'
@@ -48,6 +49,7 @@ async function main(rate = 0, rounds = 3, method = 'subscribe') {
         const [line] = await once(createInterface(server.stdout), 'line')
         const { listening } = JSON.parse(line)
         const self = fileURLToPath(import.meta.url)
+
         const run = [self, 'client', name, method, listening]
         const child = spawn(process.execPath, run, { stdio: 'inherit' })
         const [code] = await once(child, 'exit')

@@ -157,7 +157,10 @@ async fn prefilter_shred(
         let n = metrics.inc_payload_trailing();
         if n.is_multiple_of(100) {
             info!(
-                "shred received with trailing bytes slot={} ver={} fec_set={} recv_len={} canonical={} extra={} from={}",
+                concat!(
+                    "shred received with trailing bytes slot={} ver={} fec_set={} ",
+                    "recv_len={} canonical={} extra={} from={}",
+                ),
                 key.slot,
                 key.version,
                 key.fec_set,

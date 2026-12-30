@@ -74,6 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     std::io::Write::write_all(&mut gz, &encoded)?;
                     gzip_bytes += gz.finish()?.len() as u64;
                     gzip_time += t.elapsed();
+
                     if matches!(update.update_oneof, Some(GeyserUpdateOneof::Transaction(_))) {
                         transactions += 1;
                     }
@@ -84,11 +85,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     println!(
-        "{{\"compression\":\"{compression}\",\"seconds\":{:.1},\"updates\":{updates},\"transactions\":{transactions},\"decoded_bytes\":{decoded_bytes},\"per_message_zstd3_bytes\":{zstd_bytes},\"zstd3_cpu_ms\":{},\"per_message_gzip6_bytes\":{gzip_bytes},\"gzip6_cpu_ms\":{}}}",
+        "{{\"compression\":\"{compression}\",\"seconds\":{:.1},\
+         \"updates\":{updates},\"transactions\":{transactions},\
+         \"decoded_bytes\":{decoded_bytes},\
+         \"per_message_zstd3_bytes\":{zstd_bytes},\"zstd3_cpu_ms\":{},\
+         \"per_message_gzip6_bytes\":{gzip_bytes},\"gzip6_cpu_ms\":{}}}",
         started.elapsed().as_secs_f64(),
         zstd_time.as_millis(),
         gzip_time.as_millis()
     );
+
     // Stay alive (HOLD seconds, default 15) so the OS counters of this process can be read.
     let hold: u64 = std::env::var("HOLD").map_or(Ok(15), |s| s.parse())?;
     tokio::time::sleep(Duration::from_secs(hold)).await;

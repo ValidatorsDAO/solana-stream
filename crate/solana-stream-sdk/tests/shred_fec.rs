@@ -63,8 +63,16 @@ fn agave_rc1_local_validator_block_header_survives_loss() {
     let (data, code) = wire.split_at(32 * DATA_SHRED_PAYLOAD_SIZE);
     assert_eq!(code.len(), 32 * CODE_SHRED_PAYLOAD_SIZE);
     let shreds: Vec<_> = data
-        .chunks_exact(DATA_SHRED_PAYLOAD_SIZE)
-        .chain(code.chunks_exact(CODE_SHRED_PAYLOAD_SIZE))
+        .as_chunks::<DATA_SHRED_PAYLOAD_SIZE>()
+        .0
+        .iter()
+        .map(|s| s.as_slice())
+        .chain(
+            code.as_chunks::<CODE_SHRED_PAYLOAD_SIZE>()
+                .0
+                .iter()
+                .map(|s| s.as_slice()),
+        )
         .map(|wire| Shred::new_from_serialized_shred(wire).unwrap())
         .collect();
     let leader = Pubkey::from_str("ASckeqEr8kG56ByiNcNadWbgDmgNMHvM5sdNNXtBoduL").unwrap();
@@ -93,6 +101,7 @@ fn agave_fec_recovery_reproduces_data_and_leader_proofs() {
             assert_eq!(recovered, shreds[..32]);
             assert!(recovered.iter().all(|s| s.verify(&signer.pubkey())));
         }
+
         // Overspecified, reordered input includes an extra independent parity check.
         assert_eq!(recover_fec_set(shreds.iter().rev()).unwrap(), shreds[..32]);
         assert_eq!(recover_fec_set(&shreds[4..37]).unwrap(), shreds[..32]);
@@ -147,6 +156,7 @@ async fn late_boundary_unlocks_two_components_without_another_packet() {
             ShredInsertOutcome::Ready(_)
         ));
     }
+
     let raw = datagram(&a[32]);
     let decoded = decode_udp_datagram(&raw, &state, &cfg).await.unwrap();
     let ShredInsertOutcome::Ready(first) = insert_shred(decoded, &raw, &state, &cfg, &policy).await
@@ -182,6 +192,7 @@ async fn effective_slot_enforces_family_one_for_both_shred_types() {
                 slot < 10
             );
         }
+
         let mut early_complete = datagram(&shreds[0]);
         early_complete.payload[85] |= 0x40;
         assert!(decode_udp_datagram(&early_complete, &state, &cfg)
@@ -224,6 +235,7 @@ async fn observation_and_checked_paths_deliver_one_component_on_the_32nd_distinc
                         delivered += 1;
                     }
                 }
+
                 assert_eq!(delivered, 1);
             }
         }

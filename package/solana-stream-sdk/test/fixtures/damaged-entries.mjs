@@ -11,6 +11,7 @@ import {
 const items = (list) =>
   Array.isArray(list[0]) && list[0].length <= 3 ? list.slice(1) : list
 const bytes = (list) => Uint8Array.from(list)
+
 const fromNative = (raw) =>
   raw.map((entry) => ({
     numHashes: Number(entry.num_hashes),
@@ -58,9 +59,12 @@ const attempt = (decode) => {
     return 'refused'
   }
 }
+
 const counts = { decoded: 0, refused: 0 }
+
 const compare = (data, damage) => {
   const decoded = attempt(() => decodeEntries(data))
+
   const native = attempt(() => fromNative(decodeSolanaEntries(data)))
   assert.deepStrictEqual(decoded, native, damage)
   counts[decoded === 'refused' ? 'refused' : 'decoded']++
@@ -108,13 +112,16 @@ for (const length of [
 ]) {
   // The data of the first instruction: 200 bytes, a length in two bytes.
   const at = wire.indexOf(Buffer.from([200, 1, 7, 7]))
+
   const long = Buffer.alloc(70_000, 1)
+
   const parts = [wire.subarray(0, at), Buffer.from(length), long]
   compare(Buffer.concat(parts), `data length ${length}`)
 }
 
 // What decodeEntries returns does not change when the caller reuses the buffer.
 const reused = Buffer.from(wire)
+
 const decoded = decodeEntries(reused)
 reused.fill(0)
 assert.deepStrictEqual(decoded, decodeEntries(wire))

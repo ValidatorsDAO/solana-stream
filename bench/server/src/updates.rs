@@ -13,9 +13,11 @@ use solana_stream_sdk::{
 static SAMPLE: LazyLock<Vec<Transaction>> = LazyLock::new(|| {
     let mut input = &include_bytes!("../../inputs/sample.entries")[..];
     let mut transactions = Vec::new();
+
     // Each message has its length in front, see bench/README.md.
     while let Some((length, rest)) = input.split_first_chunk() {
         let (message, rest) = rest.split_at(u32::from_le_bytes(*length) as usize);
+
         for entry in decode_entries(message).unwrap() {
             transactions.extend(entry.transactions.iter().map(transaction));
         }
@@ -87,6 +89,7 @@ pub fn of_slot(request: &SubscribeRequest, slot: u64, cut_short: bool) -> Vec<Su
             });
         }
     };
+
     for index in 0..if cut_short { 1 } else { TRANSACTIONS } {
         push(request.transactions.keys().cloned().collect(), &|| {
             let number = slot as usize * usize::from(TRANSACTIONS) + usize::from(index);
@@ -106,6 +109,7 @@ pub fn of_slot(request: &SubscribeRequest, slot: u64, cut_short: bool) -> Vec<Su
             })
         });
     }
+
     if cut_short {
         return updates;
     }
@@ -130,6 +134,7 @@ pub fn of_slot(request: &SubscribeRequest, slot: u64, cut_short: bool) -> Vec<Su
             ..Default::default()
         })
     });
+
     for status in [SlotStatus::SlotProcessed, SlotStatus::SlotConfirmed] {
         push(request.slots.keys().cloned().collect(), &|| {
             UpdateOneof::Slot(SubscribeUpdateSlot {

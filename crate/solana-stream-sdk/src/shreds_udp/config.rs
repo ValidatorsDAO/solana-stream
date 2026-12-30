@@ -11,8 +11,10 @@ use std::{env, path::Path, time::Duration};
 
 pub const DEFAULT_BIND_ADDR: &str = "0.0.0.0:10001";
 pub const DEFAULT_RPC_ENDPOINT: &str = "https://api.mainnet-beta.solana.com";
-pub const DEFAULT_WATCH_PROGRAM_ID: &str = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"; // pump.fun program (sample)
-pub const DEFAULT_WATCH_AUTHORITY: &str = "TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM"; // pump.fun mint authority (sample)
+// pump.fun program (sample)
+pub const DEFAULT_WATCH_PROGRAM_ID: &str = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+// pump.fun mint authority (sample)
+pub const DEFAULT_WATCH_AUTHORITY: &str = "TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM";
 pub const DEFAULT_COMPLETED_TTL: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_FUTURE_SLOT: u64 = 512;
 pub const DEFAULT_STRICT_NUM_DATA: u16 = 32;
@@ -279,7 +281,13 @@ impl ShredsUdpConfig {
 
     pub fn describe(&self) -> String {
         format!(
-            "bind_addr={} rpc={} slot_window_root={:?} max_future={} strict_fec={} num_data={} num_coding={} require_code_match={} log_raw={} log_shreds={} log_entries={} log_deshred_attempts={} evict_cooldown_ms={} completed_ttl_ms={} warn_once_per_fec={} pump_min_lamports={}",
+            concat!(
+                "bind_addr={} rpc={} slot_window_root={:?} max_future={} ",
+                "strict_fec={} num_data={} num_coding={} require_code_match={} ",
+                "log_raw={} log_shreds={} log_entries={} log_deshred_attempts={} ",
+                "evict_cooldown_ms={} completed_ttl_ms={} warn_once_per_fec={} ",
+                "pump_min_lamports={}",
+            ),
             self.bind_addr,
             crate::redact::redact_url(&self.rpc_endpoint),
             self.slot_window_root,

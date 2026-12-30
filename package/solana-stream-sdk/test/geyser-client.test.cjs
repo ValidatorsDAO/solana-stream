@@ -1,8 +1,11 @@
 // GeyserClient has a connection of its own. Everything an application sees has to be what the
 // upstream Client shows, so each case plays the same server to both and compares.
 const assert = require('node:assert/strict')
+
 const { after, before, test } = require('node:test')
+
 const pair = require('./both-clients.cjs')
+
 const { both, listen, problem, serve, updates } = pair
 
 before(pair.load)
@@ -10,24 +13,30 @@ after(pair.stop)
 
 test('a stream has the same updates, then the same end', async () => {
   const sent = updates()
+
   const answer = (code, message) => (call) => {
     call.send(...sent)
     call.end(code, message)
   }
+
   const play = async (client) => listen(await client.subscribe())
+
   const ended = await both(answer(), play)
   assert.equal(ended.length, sent.length + 1)
   assert.equal(ended.at(-1), 'end')
+
   const failed = await both(answer(8, 'too many streams'), play)
   assert.match(failed.at(-1).cause.message, /too many streams/)
 })
 
 test('a stream can be read with for await, and ends early', async () => {
   const sent = updates()
+
   const answer = (call) => {
     call.send(...sent)
     call.end()
   }
+
   const whole = await both(answer, async (client) => {
     const seen = []
     for await (const update of await client.subscribe()) seen.push(update)
@@ -40,6 +49,7 @@ test('a stream can be read with for await, and ends early', async () => {
       assert.ok(update)
       break
     }
+
     const error = await new Promise((resolve) => stream.write({}, resolve))
     return [stream.destroyed, problem(error)]
   })
@@ -64,6 +74,7 @@ test('channel options reach the connection, and destroy() the server', async () 
   const client = new GeyserClient(await serve((call) => (closed = call.closed)))
   // A proxy around the client, as some tools for tracing make one, works too.
   await new Proxy(client, {}).connect()
+
   const stream = await client.subscribe()
   stream.destroy()
   await closed
@@ -71,7 +82,9 @@ test('channel options reach the connection, and destroy() the server', async () 
 
 test('the token and the requests reach the server, and a wrong one does not', async () => {
   const request = { slots: { s: { filterByCommitment: true } }, commitment: 1 }
+
   const memcmp = { a: { filters: [{ memcmp: { offset: '0' } }] } }
+
   const wrong = [
     { accounts: memcmp },
     { accounts: { a: { filters: [{}] } } },
@@ -90,12 +103,15 @@ test('the token and the requests reach the server, and a wrong one does not', as
     },
     async (client) => {
       const stream = await client.subscribe(request)
+
       const events = listen(stream)
       stream.write(request)
+
       const results = [await events]
       for (const request of wrong) {
         results.push(await client.subscribe(request).catch(problem))
       }
+
       return results
     },
     'secret',
@@ -117,6 +133,7 @@ test('a stream that reconnects has the same events', async () => {
         }),
       ).finish(),
     )
+
   const events = await both(
     (call, number) => {
       call.send(slot(String(number)), slot(String(number + 1)))
@@ -133,6 +150,7 @@ test('a stream that reconnects has the same events', async () => {
     undefined,
     { backoff: { initialIntervalMs: 1, maxRetries: 5 } },
   )
+
   const drops = events.filter(({ type }) => type === 'Disconnected')
   assert.deepEqual(
     drops.map(({ replayFromSlot }) => replayFromSlot),
@@ -151,6 +169,7 @@ test('the methods with one answer, and their errors, are the same', async () => 
     IsBlockhashValid: Buffer.from([8, 40, 16, 1]),
     SubscribeReplayInfo: Buffer.from([8, 30]),
   }
+
   const play = async (client) => [
     await client.getSlot(1).catch(problem),
     await client.getVersion().catch(problem),
@@ -187,6 +206,7 @@ test('a server that is not there is the same error, and so are wrong options', a
     assert.ok(first.message)
     assert.deepStrictEqual(second, first)
   }
+
   for (const Client of pair.clients) {
     await assert.rejects(new Client('http://127.0.0.1:1').getSlot(), {
       message: 'Client not connected. Call connect() first',

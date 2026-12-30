@@ -1,31 +1,25 @@
 //! Low-level [`ShredsQuicBuilder`] and concurrent Datagram + Unidirectional-stream receiver
 //! [`ShredsQuicSubscription`] for Shreds QUIC v1 (`0 ms` Head-of-Line blocking).
 
-use std::{fmt, net::SocketAddr, sync::Arc, time::Duration};
+use std::{fmt, net::SocketAddr, time::Duration};
 
 use bytes::Bytes;
-use tokio::{
-    sync::{mpsc, Semaphore},
-    task::JoinSet,
-};
+use tokio::sync::mpsc;
 
 use super::{
     filter::ShredsFilter,
-    quic_tls::{default_root_store, SelfSignedEd25519Verifier},
     quic_wire::{
-        decode_control_ack, decode_tx_frame, encode_control_request, ShredsQuicDelivery,
-        ShredsQuicError, ShredsQuicSubscribeAck, ShredsQuicTransaction, FRAME_HEADER_BYTES,
-        MAX_TX_PAYLOAD_BYTES, SHREDS_QUIC_ALPN,
+        decode_control_ack, decode_tx_frame_owned, encode_control_request, ShredsQuicDelivery,
+        ShredsQuicError, ShredsQuicSubscribeAck, ShredsQuicTransaction,
     },
 };
 
+mod transport;
+
+use transport::{build_quinn_client_config, spawn_uni_pump};
+
 pub(crate) const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(2);
-const MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(15);
-const DATAGRAM_BUFFER_BYTES: usize = 16 << 20;
-const INITIAL_MTU: u16 = 1_452;
 const UNI_STREAM_CHANNEL_CAP: usize = 1_024;
-const MAX_INFLIGHT_UNI_STREAMS: usize = 64;
 
 /// Low-level builder for a Shreds QUIC v1 subscription to a pre-resolved [`SocketAddr`].
 #[derive(Clone)]
@@ -47,7 +41,10 @@ impl fmt::Debug for ShredsQuicBuilder {
             .field("endpoint", &self.endpoint)
             .field("server_name", &self.server_name)
             .field("bind_addr", &self.bind_addr)
-            .field("auth_token", &self.auth_token.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "auth_token",
+                &self.auth_token.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("filter", &self.filter)
             .field("connect_timeout", &self.connect_timeout)
             .finish()
@@ -110,9 +107,13 @@ impl ShredsQuicBuilder {
                 SocketAddr::from(([0u16; 8], 0))
             }
         });
+
         let mut quic_endpoint = quinn::Endpoint::client(bind)
             .map_err(|e| ShredsQuicError::Transport(format!("bind UDP socket {bind}: {e}")))?;
-        quic_endpoint.set_default_client_config(self.build_quinn_client_config()?);
+        quic_endpoint.set_default_client_config(build_quinn_client_config(
+            self.self_signed_pin,
+            self.allow_unpinned_self_signed,
+        )?);
 
         let connecting = quic_endpoint
             .connect(self.endpoint, &self.server_name)
@@ -157,73 +158,6 @@ impl ShredsQuicBuilder {
             uni_eof: false,
         })
     }
-
-    fn build_quinn_client_config(&self) -> Result<quinn::ClientConfig, ShredsQuicError> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let builder = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|e| ShredsQuicError::InvalidConfig(e.to_string()))?;
-        let mut crypto = if self.self_signed_pin.is_some() || self.allow_unpinned_self_signed {
-            builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(SelfSignedEd25519Verifier {
-                    provider,
-                    pinned: self.self_signed_pin,
-                }))
-                .with_no_client_auth()
-        } else {
-            builder
-                .with_root_certificates(default_root_store())
-                .with_no_client_auth()
-        };
-        crypto.alpn_protocols = vec![SHREDS_QUIC_ALPN.to_vec()];
-
-        let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(crypto)
-            .map_err(|e| ShredsQuicError::InvalidConfig(e.to_string()))?;
-        let mut transport = quinn::TransportConfig::default();
-        transport.keep_alive_interval(Some(KEEP_ALIVE_INTERVAL));
-        transport.max_idle_timeout(Some(
-            quinn::IdleTimeout::try_from(MAX_IDLE_TIMEOUT)
-                .map_err(|e| ShredsQuicError::InvalidConfig(e.to_string()))?,
-        ));
-        transport.datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES));
-        transport.datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES);
-        transport.max_concurrent_uni_streams(1_024_u32.into());
-        transport.initial_mtu(INITIAL_MTU);
-
-        let mut cfg = quinn::ClientConfig::new(Arc::new(quic_crypto));
-        cfg.transport_config(Arc::new(transport));
-        Ok(cfg)
-    }
-}
-
-fn spawn_uni_pump(
-    uni_conn: quinn::Connection,
-    uni_tx: mpsc::Sender<Bytes>,
-) -> tokio::task::JoinHandle<()> {
-    let uni_sem = Arc::new(Semaphore::new(MAX_INFLIGHT_UNI_STREAMS));
-    tokio::spawn(async move {
-        let mut readers = JoinSet::new();
-        loop {
-            tokio::select! {
-                accepted = uni_conn.accept_uni() => match accepted {
-                    Ok(mut recv) => {
-                        let Ok(sem_permit) = Arc::clone(&uni_sem).acquire_owned().await else { break; };
-                        let Ok(chan_permit) = uni_tx.clone().reserve_owned().await else { break; };
-                        readers.spawn(async move {
-                            let _sem = sem_permit;
-                            if let Ok(buf) = recv.read_to_end(FRAME_HEADER_BYTES + MAX_TX_PAYLOAD_BYTES).await {
-                                chan_permit.send(Bytes::from(buf));
-                            }
-                        });
-                    }
-                    Err(_) => break,
-                },
-                Some(_) = readers.join_next(), if !readers.is_empty() => {}
-            }
-        }
-        while readers.join_next().await.is_some() {}
-    })
 }
 
 /// Active Shreds QUIC subscription yielding filter-matched transactions with `0 ms` HOL blocking.
@@ -268,14 +202,25 @@ impl ShredsQuicSubscription {
             }
             tokio::select! {
                 dgram = self.connection.read_datagram(), if !self.dgram_eof => match dgram {
-                    Ok(bytes) => return decode_tx_frame(&bytes, ShredsQuicDelivery::Datagram).map(Some),
-                    Err(quinn::ConnectionError::ApplicationClosed(_) | quinn::ConnectionError::LocallyClosed) => {
+                    Ok(bytes) => {
+                        return decode_tx_frame_owned(bytes, ShredsQuicDelivery::Datagram)
+                            .map(Some);
+                    }
+                    Err(
+                        quinn::ConnectionError::ApplicationClosed(_)
+                        | quinn::ConnectionError::LocallyClosed,
+                    ) => {
                         self.dgram_eof = true;
                     }
-                    Err(err) => return Err(ShredsQuicError::Transport(format!("read_datagram: {err}"))),
+                    Err(err) => {
+                        return Err(ShredsQuicError::Transport(format!("read_datagram: {err}")));
+                    }
                 },
                 uni = self.uni_rx.recv(), if !self.uni_eof => match uni {
-                    Some(bytes) => return decode_tx_frame(&bytes, ShredsQuicDelivery::UniStream).map(Some),
+                    Some(bytes) => {
+                        return decode_tx_frame_owned(bytes, ShredsQuicDelivery::UniStream)
+                            .map(Some);
+                    }
                     None => self.uni_eof = true,
                 },
             }

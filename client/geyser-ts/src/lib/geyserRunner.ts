@@ -1,16 +1,9 @@
-import type {
-  BankRef,
-  GeyserClient,
-  ReconnectEvent,
-} from '@validators-dao/solana-stream-sdk'
+import type { ReconnectEvent } from '@validators-dao/solana-stream-sdk'
 
-import {
-  errorText,
-  refusedPosition,
-  resourceExhaustedMessage,
-} from '@/lib/grpcStatus'
+import { handleStreamFailure } from './geyserRunnerFailure'
+import { startMetricsTimer } from './geyserRunnerMetrics'
 import { createIdleWatchdog } from '@/lib/idleWatchdog'
-import { createResumePoint, type LostUpdates } from '@/lib/resumePoint'
+import { createResumePoint } from '@/lib/resumePoint'
 import { createUpdateQueue } from '@/lib/updateQueue'
 import { getUpdateSlot } from '@/lib/updateSlots'
 import { withResumeSlot, writeRequest } from '@/lib/subscription'
@@ -20,9 +13,6 @@ const YIELD_EVERY = 1024
 
 /** Some servers do not answer GetSlot, and the stream should not wait for it. */
 const GET_SLOT_TIMEOUT_MS = 3_000
-
-/** A server can count a connection that went silent until it notices, too. */
-const SILENT_CONNECTION_COUNTS_MS = 120_000
 
 /** The answer, or null when there is none in time or it is an error. */
 const answerWithin = async <T>(
@@ -42,57 +32,15 @@ const answerWithin = async <T>(
   }
 }
 
-export type UpdateHandler = (update: any) => void | Promise<void>
-
-/**
- * The connection dropped and the stream is reconnecting. Drop what you derived from
- * `partialBanks`; the replay from `replayFromSlot` resends the ones at or above it whole.
- */
-export interface DisconnectedEvent {
-  partialBanks: BankRef[]
-  replayFromSlot: string | null
-}
-
-export type DisconnectedHandler = (
-  event: DisconnectedEvent,
-) => void | Promise<void>
-
-/**
- * The server no longer has the slot to resume from, or the stream dropped before it had one,
- * so updates may be missing and nothing resends them. Sent when the stream continues: from
- * `replayFromSlot`, or at the live tip when it is null. Load the current state (over RPC, for
- * example), and keep what you load when a replayed update carries an older slot.
- */
-export type UpdatesLostEvent = LostUpdates
-
-export type UpdatesLostHandler = (
-  event: UpdatesLostEvent,
-) => void | Promise<void>
-
-type RunnerEvent = ReconnectEvent | ({ type: 'UpdatesLost' } & UpdatesLostEvent)
-
-export interface GeyserRunnerOptions {
-  onUpdate: UpdateHandler
-  onDisconnected?: DisconnectedHandler
-  onUpdatesLost?: UpdatesLostHandler
-  /** Builds a client; pass reconnect options to its constructor (see createClient.ts). */
-  createClient: () => GeyserClient
-  request: SubscribeRequest
-  /** New subscriptions in a row, after the stream gave up, before runGeyser throws. */
-  maxRetries?: number
-  /**
-   * Subscribe again when nothing arrived for this long; 0 turns this off. Keep it at 20 s or
-   * more, as the server pings every 10 s, and well below the window it replays (150 slots by
-   * default, about 60 s).
-   */
-  idleTimeoutMs?: number
-  maxQueueSize?: number
-  dropLogIntervalMs?: number
-  metricsIntervalMs?: number
-  logMetrics?: boolean
-  logDrops?: boolean
-  logSubscriptions?: boolean
-}
+export type {
+  DisconnectedEvent,
+  DisconnectedHandler,
+  GeyserRunnerOptions,
+  UpdateHandler,
+  UpdatesLostEvent,
+  UpdatesLostHandler,
+} from './geyserRunnerTypes'
+import type { GeyserRunnerOptions, RunnerEvent } from './geyserRunnerTypes'
 
 /**
  * Streams with `subscribeWithReconnect()`: the stream reconnects by itself and replays from
@@ -127,9 +75,6 @@ export const runGeyser = async ({
   let lastSeenSlot = 0
   let lastReceivedAt = 0
   let lastProcessedAt = 0
-  let lastMetricsReceived = 0
-  let lastMetricsProcessed = 0
-  let lastMetricsDropped = 0
 
   let currentRequest: SubscribeRequest = request
   const resumePoint = createResumePoint(request.commitment)
@@ -209,31 +154,17 @@ export const runGeyser = async ({
 
   void processEvents()
 
-  let metricsTimer: ReturnType<typeof setInterval> | undefined
-  if (logMetrics) {
-    metricsTimer = setInterval(() => {
-      const receivedDelta = receivedUpdates - lastMetricsReceived
-      const processedDelta = processedUpdates - lastMetricsProcessed
-      const droppedDelta = droppedUpdates - lastMetricsDropped
-      lastMetricsReceived = receivedUpdates
-      lastMetricsProcessed = processedUpdates
-      lastMetricsDropped = droppedUpdates
-
-      const now = Date.now()
-      const lastUpdateAge =
-        lastReceivedAt > 0 ? now - lastReceivedAt : undefined
-      const lastProcessedAge =
-        lastProcessedAt > 0 ? now - lastProcessedAt : undefined
-      const intervalSec = metricsIntervalMs / 1000
-      const receivedRate = Math.round(receivedDelta / intervalSec)
-      const processedRate = Math.round(processedDelta / intervalSec)
-      const droppedRate = Math.round(droppedDelta / intervalSec)
-
-      console.log(
-        `metrics queue=${eventQueue.size()} receivedRate=${receivedRate}/s processedRate=${processedRate}/s droppedRate=${droppedRate}/s lastSeenSlot=${lastSeenSlot} lastUpdateMs=${lastUpdateAge ?? 'n/a'} lastProcessedMs=${lastProcessedAge ?? 'n/a'}`,
-      )
-    }, metricsIntervalMs)
-  }
+  const metricsTimer = logMetrics
+    ? startMetricsTimer(metricsIntervalMs, () => ({
+        queueSize: eventQueue.size(),
+        receivedUpdates,
+        processedUpdates,
+        droppedUpdates,
+        lastSeenSlot,
+        lastReceivedAt,
+        lastProcessedAt,
+      }))
+    : undefined
 
   const sleep = (ms: number) =>
     new Promise((resolve) => setTimeout(resolve, ms))
@@ -303,7 +234,9 @@ export const runGeyser = async ({
           resumePoint.onMessage(now)
           if (event.type === 'Disconnected') {
             console.warn(
-              `Geyser connection dropped; reconnecting from slot ${event.replayFromSlot ?? 'tip'}, ${event.partialBanks.length} partial bank(s) to discard`,
+              'Geyser connection dropped; ' +
+                `reconnecting from slot ${event.replayFromSlot ?? 'tip'}, ` +
+                `${event.partialBanks.length} partial bank(s) to discard`,
             )
             resumePoint.onDisconnected(event.replayFromSlot)
             overflow = enqueueControl(event)
@@ -351,55 +284,26 @@ export const runGeyser = async ({
         }
       } catch (error) {
         if (overflow) throw overflow
-        const now = Date.now()
-        const exhausted = resourceExhaustedMessage(error)
-        // Right after a silence, a limit on streams can still count the old connection. The
-        // time starts when the server answers again.
-        if (silent || (exhausted === null && now < silentConnectionUntil)) {
-          silentConnectionUntil = now + SILENT_CONNECTION_COUNTS_MS
-        }
-        if (exhausted !== null && now >= silentConnectionUntil) {
-          throw new Error(
-            `The gRPC server ended the subscription with RESOURCE_EXHAUSTED: ${exhausted}. ` +
-              'Not reconnecting: the server rejects the same request again. Send a smaller ' +
-              'request (fewer filters, accounts or owners), or split it across connections.',
-            { cause: error },
-          )
-        }
-        if (opened && silent && !started) start()
-        const hadPosition =
-          resumePoint.fromSlot() !== null || Boolean(currentRequest.fromSlot)
-        const lost = hadPosition ? refusedPosition(error) : null
-        if (lost) {
-          resumePoint.onLost(lost.oldestSlot, now)
-          currentRequest = { ...currentRequest, fromSlot: undefined }
-        }
-        const replayFromSlot = resumePoint.fromSlot()
-        if (lost) {
-          console.warn(
-            `The server does not replay from the slot to resume from (${errorText(error)}). Continuing from slot ${replayFromSlot ?? 'tip'}: updates may be missing.`,
-          )
-        } else {
-          console.error(`Connection failed. Retrying ...`, error)
-        }
-        // A stream dropped, and nobody knows where it was.
-        if (started && !hadPosition) resumePoint.onSkipped()
-        // The stream did not report this drop itself (it fell silent, or gave up).
-        const partialBanks = resumePoint.takePartialBanks()
-        if (partialBanks.length > 0) {
-          overflow = enqueueControl({
-            type: 'Disconnected',
-            partialBanks,
-            replayFromSlot,
-          })
-        }
-        if (overflow) throw overflow
-        retries = sawUpdates || lost ? 0 : retries + 1
-        if (retries > maxRetries) {
-          throw error
-        }
-        const delayMs = Math.min(1000 * 2 ** Math.min(retries, 5), 30000)
-        await sleep(delayMs)
+        const outcome = handleStreamFailure({
+          error,
+          now: Date.now(),
+          opened,
+          silent,
+          started,
+          sawUpdates,
+          retries,
+          maxRetries,
+          silentConnectionUntil,
+          currentRequest,
+          resumePoint,
+          onStart: start,
+          enqueueDisconnected: enqueueControl,
+        })
+        silentConnectionUntil = outcome.silentConnectionUntil
+        currentRequest = outcome.currentRequest
+        retries = outcome.retries
+        if (outcome.overflow) throw outcome.overflow
+        await sleep(outcome.delayMs)
       } finally {
         watchdog.stop()
       }

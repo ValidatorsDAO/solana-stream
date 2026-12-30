@@ -46,7 +46,7 @@ RUST_LOG=info cargo run
 ```
 
 ## What this sample includes (best-practice defaults)
-- Config-driven filters for transactions/accounts/slots/blocks; sample tx filter removes vote/failed tx (bandwidth savings)
+- Config-driven filters for transactions/accounts/slots/blocks; sample tx filter removes failed tx and targets specific addresses (sets `vote: false` for pre-Alpenglow compatibility)
 - Ping/Pong handling to keep Yellowstone gRPC connections alive
 - Streams with `subscribe_with_reconnect`: the stream reconnects by itself, replays from the last confirmed slot and sends `StreamEvent::Disconnected` with the banks to discard (handled in `src/handlers/processor.rs`)
 - When the stream gives up, subscribes again with `from_slot` (the slot the stream named when it dropped, else one before the last seen slot), sent as the first request of the new stream: Yellowstone gRPC 17 replays only that request ([Yellowstone gRPC 17](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/alpenglow.md#yellowstone-grpc-17-agave-44))
@@ -73,7 +73,7 @@ Then run `cargo run` as usual.
 
 ## Sample `config.jsonc`
 
-The defaults follow the recommended "drop vote/failed tx" pattern; expand as needed.
+The defaults drop failed transactions and target an example address (`vote: false` is retained for shared-filter compatibility); expand as needed.
 
 ```jsonc
 {

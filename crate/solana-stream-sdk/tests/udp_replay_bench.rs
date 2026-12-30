@@ -55,11 +55,16 @@ fn capture() -> Vec<UdpDatagram> {
         .unwrap();
     assert_eq!(raw.len(), 64 * (D + C));
     let from = "127.0.0.1:8001".parse().unwrap();
-    raw.chunks_exact(32 * (D + C))
+    raw.as_chunks::<{ 32 * (D + C) }>()
+        .0
+        .iter()
         .flat_map(|fec| {
             let (data, code) = fec.split_at(32 * D);
-            data.chunks_exact(D)
-                .chain(code.chunks_exact(C))
+            data.as_chunks::<D>()
+                .0
+                .iter()
+                .map(|s| s.as_slice())
+                .chain(code.as_chunks::<C>().0.iter().map(|s| s.as_slice()))
                 .map(|packet| UdpDatagram {
                     payload: packet.to_vec(),
                     received_at: Instant::now(),
@@ -125,7 +130,7 @@ async fn udp_replay() {
                 let state = ShredsUdpState::new(&cfg);
                 let before = ALLOCS.load(Relaxed);
                 let start = Instant::now();
-                for fec in inputs.chunks_exact(64) {
+                for fec in inputs.as_chunks::<64>().0 {
                     for &index in &order {
                         let t = Instant::now();
                         observed += process(&fec[index], &cfg, &state).await;
@@ -137,6 +142,7 @@ async fn udp_replay() {
                 elapsed += start.elapsed().as_nanos() as u64;
                 allocated += ALLOCS.load(Relaxed) - before;
             }
+
             if round > 0 {
                 costs.push(elapsed);
                 allocations.push(allocated);
@@ -145,11 +151,19 @@ async fn udp_replay() {
         }
         costs.sort_unstable();
         allocations.sort_unstable();
-        println!("{name}: {:.0} datagrams/s; packet-to-decoded-result ns {:?} (p50/p95/p99/p99.9); {:.2} allocations/datagram; {output} transactions per {REPLAYS} replays",count as f64*1e9/costs[ROUNDS/2] as f64,percentiles(times),allocations[ROUNDS/2] as f64/count as f64);
+        println!(
+            "{name}: {:.0} datagrams/s; packet-to-decoded-result ns {:?} \
+             (p50/p95/p99/p99.9); {:.2} allocations/datagram; \
+             {output} transactions per {REPLAYS} replays",
+            count as f64 * 1e9 / costs[ROUNDS / 2] as f64,
+            percentiles(times),
+            allocations[ROUNDS / 2] as f64 / count as f64,
+        );
         if name == "ordered" {
             assert!(output >= REPLAYS);
         }
     }
+
     let sender = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut receiver = UdpShredReceiver::bind("127.0.0.1:0", None).await.unwrap();
     let addr = receiver.local_addr().unwrap();
@@ -158,11 +172,12 @@ async fn udp_replay() {
         let state = ShredsUdpState::new(&cfg);
         let start = Instant::now();
         let mut detected = false;
-        for fec in inputs.chunks_exact(64) {
+        for fec in inputs.as_chunks::<64>().0 {
             for burst in fec[..32].chunks(4) {
                 for datagram in burst {
                     sender.send_to(&datagram.payload, addr).await.unwrap();
                 }
+
                 for _ in burst {
                     let raw = tokio::time::timeout(Duration::from_secs(2), receiver.recv_raw())
                         .await
@@ -175,7 +190,13 @@ async fn udp_replay() {
                 }
             }
         }
+
         assert!(detected);
     }
-    println!("loopback first send to first transaction (4-packet bursts), ns {:?} (p50/p95/p99/p99.9); {} successful replays",percentiles(durations),ROUNDS*REPLAYS);
+    println!(
+        "loopback first send to first transaction (4-packet bursts), \
+         ns {:?} (p50/p95/p99/p99.9); {} successful replays",
+        percentiles(durations),
+        ROUNDS * REPLAYS,
+    );
 }

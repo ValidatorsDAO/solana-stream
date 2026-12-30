@@ -1,9 +1,11 @@
 //! Wire framing for Shreds QUIC v1 (`ALPN = b"erpc-shreds-quic-v1"`).
 
 use bytes::{BufMut, Bytes, BytesMut};
-use solana_signature::Signature;
-use solana_transaction::versioned::VersionedTransaction;
 use thiserror::Error;
+
+mod tx;
+
+pub use tx::{ShredsQuicDelivery, ShredsQuicTransaction, ShredsQuicTxFormat};
 
 /// TLS 1.3 ALPN identifier negotiated by Shreds QUIC v1 endpoints.
 pub const SHREDS_QUIC_ALPN: &[u8] = b"erpc-shreds-quic-v1";
@@ -53,154 +55,9 @@ pub enum ShredsQuicError {
     /// Underlying QUIC handshake, DNS lookup, stream, or datagram error.
     #[error("Shreds QUIC transport error: {0}")]
     Transport(String),
-    /// Failed to deserialize `raw_tx` into a Solana [`VersionedTransaction`].
+    /// Failed to deserialize `raw_tx` into a Solana [`solana_transaction::versioned::VersionedTransaction`].
     #[error("Shreds QUIC transaction decode error: {0}")]
     Decode(String),
-}
-
-/// Wire format of the delivered raw Solana transaction.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ShredsQuicTxFormat {
-    /// Unversioned Legacy Solana transaction.
-    Legacy,
-    /// Versioned `V0` Solana transaction (`0x80` prefix with optional Address Lookup Tables).
-    V0,
-    /// Versioned SIMD-0385 `V1` Solana transaction (`0x81` prefix with trailing signatures).
-    Simd0385V1,
-}
-
-impl ShredsQuicTxFormat {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Legacy => "legacy",
-            Self::V0 => "v0",
-            Self::Simd0385V1 => "v1",
-        }
-    }
-
-    #[must_use]
-    const fn to_bits(self) -> u8 {
-        match self {
-            Self::Legacy => 0,
-            Self::V0 => 1,
-            Self::Simd0385V1 => 2,
-        }
-    }
-
-    const fn from_bits(bits: u8) -> Result<Self, &'static str> {
-        match bits & 0x03 {
-            0 => Ok(Self::Legacy),
-            1 => Ok(Self::V0),
-            2 => Ok(Self::Simd0385V1),
-            _ => Err("unknown transaction format bits in Shreds QUIC header"),
-        }
-    }
-}
-
-/// Transport carrier through which a transaction frame arrived.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ShredsQuicDelivery {
-    /// Delivered in a single independent QUIC Datagram (`1 tx = 1 datagram`, `0 ms` HOL blocking).
-    Datagram,
-    /// Delivered on a dedicated unidirectional QUIC stream (oversized transaction fallback).
-    UniStream,
-}
-
-impl ShredsQuicDelivery {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Datagram => "datagram",
-            Self::UniStream => "uniStream",
-        }
-    }
-}
-
-/// One filter-matched Solana transaction received over Shreds QUIC.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ShredsQuicTransaction {
-    /// Solana slot number of the containing `PoH` entry.
-    pub slot: u64,
-    /// Zero-based entry index within the upstream `Vec<Entry>` batch.
-    pub entry_index: u32,
-    /// Zero-based transaction index within the entry.
-    pub tx_index: u16,
-    /// Detected transaction wire format (`Legacy`, `V0`, or SIMD-0385 `V1`).
-    pub format: ShredsQuicTxFormat,
-    /// Whether the transaction invokes the consensus `Vote1111...` program.
-    pub is_vote: bool,
-    /// Carrier used to deliver this transaction (`Datagram` vs `UniStream`).
-    pub delivery: ShredsQuicDelivery,
-    /// Zero-copy raw Solana transaction wire bytes (`Legacy`, `V0`, or `V1`).
-    pub raw_tx: Bytes,
-}
-
-impl ShredsQuicTransaction {
-    /// Extracts the primary 64-byte Ed25519 transaction signature in `O(1)` without
-    /// deserializing the full message body.
-    #[must_use]
-    pub fn first_signature(&self) -> Option<[u8; 64]> {
-        let bytes = self.raw_tx.as_ref();
-        match self.format {
-            ShredsQuicTxFormat::Legacy => {
-                let (num_sigs, sig_offset) = read_short_u16(bytes)?;
-                if num_sigs == 0 {
-                    return None;
-                }
-                let msg_offset = sig_offset.checked_add(num_sigs.checked_mul(64)?)?;
-                if (*bytes.get(msg_offset)? & 0x80) != 0 {
-                    return None;
-                }
-                bytes[sig_offset..sig_offset + 64].try_into().ok()
-            }
-            ShredsQuicTxFormat::V0 => {
-                let (num_sigs, sig_offset) = read_short_u16(bytes)?;
-                if num_sigs == 0 {
-                    return None;
-                }
-                let msg_offset = sig_offset.checked_add(num_sigs.checked_mul(64)?)?;
-                if *bytes.get(msg_offset)? != 0x80 || bytes.get(msg_offset + 1).is_none() {
-                    return None;
-                }
-                bytes[sig_offset..sig_offset + 64].try_into().ok()
-            }
-            ShredsQuicTxFormat::Simd0385V1 => {
-                if bytes.first() != Some(&0x81) {
-                    return None;
-                }
-                let num_sigs = usize::from(*bytes.get(1)?);
-                if num_sigs == 0 {
-                    return None;
-                }
-                let sig_bytes = num_sigs.checked_mul(64)?;
-                let start = bytes.len().checked_sub(sig_bytes)?;
-                if start < 42 {
-                    return None;
-                }
-                bytes[start..start + 64].try_into().ok()
-            }
-        }
-    }
-
-    /// Returns the primary transaction signature as a [`solana_signature::Signature`].
-    #[must_use]
-    pub fn signature(&self) -> Option<Signature> {
-        self.first_signature().map(Signature::from)
-    }
-
-    /// Returns the primary transaction signature encoded in base58.
-    #[must_use]
-    pub fn signature_bs58(&self) -> Option<String> {
-        self.first_signature()
-            .map(|sig| bs58::encode(sig).into_string())
-    }
-
-    /// Deserializes `raw_tx` into an Agave 4.5 [`VersionedTransaction`] (`Legacy`, `V0`, or `V1`).
-    pub fn decode(&self) -> Result<VersionedTransaction, ShredsQuicError> {
-        crate::decode_transaction(&self.raw_tx)
-            .map_err(|e| ShredsQuicError::Decode(e.to_string()))
-    }
 }
 
 /// Server acknowledgment returned on the control bidirectional stream.
@@ -210,6 +67,73 @@ pub struct ShredsQuicSubscribeAck {
     pub vote_excluded: bool,
     /// Server-reported maximum QUIC Datagram payload size in bytes (`0` if unavailable).
     pub max_datagram_payload: u16,
+}
+
+/// Parsed 18-byte Shreds QUIC v1 transaction frame header.
+struct FrameHeader {
+    slot: u64,
+    entry_index: u32,
+    tx_index: u16,
+    format: ShredsQuicTxFormat,
+    is_vote: bool,
+    tx_len: usize,
+}
+
+/// Validates a fixed 18-byte header and returns the declared payload byte length.
+pub(super) fn parse_frame_tx_len(
+    header: &[u8; FRAME_HEADER_BYTES],
+) -> Result<usize, ShredsQuicError> {
+    if header[0] != FRAME_WIRE_VERSION {
+        return Err(ShredsQuicError::WireFormat(format!(
+            "unsupported Shreds QUIC frame version {}",
+            header[0]
+        )));
+    }
+    ShredsQuicTxFormat::from_bits(header[1])
+        .map_err(|e| ShredsQuicError::WireFormat(e.to_owned()))?;
+    let tx_len = usize::from(u16::from_le_bytes([header[16], header[17]]));
+    if tx_len == 0 || tx_len > MAX_TX_PAYLOAD_BYTES {
+        return Err(ShredsQuicError::WireFormat(format!(
+            "frame payload length {tx_len} outside 1..={MAX_TX_PAYLOAD_BYTES}"
+        )));
+    }
+    Ok(tx_len)
+}
+
+fn parse_frame_header(frame: &[u8]) -> Result<FrameHeader, ShredsQuicError> {
+    let header: &[u8; FRAME_HEADER_BYTES] = frame
+        .get(..FRAME_HEADER_BYTES)
+        .and_then(|slice| slice.try_into().ok())
+        .ok_or_else(|| {
+            ShredsQuicError::WireFormat(format!(
+                "transaction frame shorter than {FRAME_HEADER_BYTES} bytes ({})",
+                frame.len()
+            ))
+        })?;
+    if header[0] != FRAME_WIRE_VERSION {
+        return Err(ShredsQuicError::WireFormat(format!(
+            "unsupported Shreds QUIC frame version {}",
+            header[0]
+        )));
+    }
+    let flags = header[1];
+    let format = ShredsQuicTxFormat::from_bits(flags)
+        .map_err(|e| ShredsQuicError::WireFormat(e.to_owned()))?;
+    let tx_len = usize::from(u16::from_le_bytes([header[16], header[17]]));
+    if tx_len == 0 || tx_len > MAX_TX_PAYLOAD_BYTES || frame.len() != FRAME_HEADER_BYTES + tx_len {
+        return Err(ShredsQuicError::WireFormat(format!(
+            "frame payload length invalid or mismatched: header tx_len={tx_len}, actual={}",
+            frame.len() - FRAME_HEADER_BYTES
+        )));
+    }
+    Ok(FrameHeader {
+        slot: u64::from_le_bytes(header[2..10].try_into().expect("8 bytes")),
+        entry_index: u32::from_le_bytes(header[10..14].try_into().expect("4 bytes")),
+        tx_index: u16::from_le_bytes(header[14..16].try_into().expect("2 bytes")),
+        format,
+        is_vote: (flags & 0x04) != 0,
+        tx_len,
+    })
 }
 
 /// Encodes a Shreds QUIC v1 control request (`SQ01` header + optional token + optional protobuf).
@@ -226,7 +150,8 @@ pub fn encode_control_request(
     let proto = filter_proto.unwrap_or(&[]);
     if proto.len() > MAX_CONTROL_PROTO_LEN {
         return Err(ShredsQuicError::InvalidConfig(format!(
-            "filter protobuf exceeds {MAX_CONTROL_PROTO_LEN} bytes"
+            "serialized filter protobuf ({} bytes) exceeds {MAX_CONTROL_PROTO_LEN} bytes",
+            proto.len()
         )));
     }
     let mut flags = 0u8;
@@ -319,59 +244,32 @@ pub fn decode_tx_frame(
     frame: &Bytes,
     delivery: ShredsQuicDelivery,
 ) -> Result<ShredsQuicTransaction, ShredsQuicError> {
-    if frame.len() < FRAME_HEADER_BYTES {
-        return Err(ShredsQuicError::WireFormat(format!(
-            "transaction frame shorter than {FRAME_HEADER_BYTES} bytes ({})",
-            frame.len()
-        )));
-    }
-    if frame[0] != FRAME_WIRE_VERSION {
-        return Err(ShredsQuicError::WireFormat(format!(
-            "unsupported Shreds QUIC frame version {}",
-            frame[0]
-        )));
-    }
-    let flags = frame[1];
-    let format = ShredsQuicTxFormat::from_bits(flags)
-        .map_err(|e| ShredsQuicError::WireFormat(e.to_owned()))?;
-    let is_vote = (flags & 0x04) != 0;
-    let slot = u64::from_le_bytes([
-        frame[2], frame[3], frame[4], frame[5], frame[6], frame[7], frame[8], frame[9],
-    ]);
-    let entry_index = u32::from_le_bytes([frame[10], frame[11], frame[12], frame[13]]);
-    let tx_index = u16::from_le_bytes([frame[14], frame[15]]);
-    let tx_len = usize::from(u16::from_le_bytes([frame[16], frame[17]]));
-    if tx_len == 0 || tx_len > MAX_TX_PAYLOAD_BYTES || frame.len() != FRAME_HEADER_BYTES + tx_len {
-        return Err(ShredsQuicError::WireFormat(format!(
-            "frame payload length invalid or mismatched: header tx_len={tx_len}, actual={}",
-            frame.len() - FRAME_HEADER_BYTES
-        )));
-    }
+    let header = parse_frame_header(frame)?;
     Ok(ShredsQuicTransaction {
-        slot,
-        entry_index,
-        tx_index,
-        format,
-        is_vote,
+        slot: header.slot,
+        entry_index: header.entry_index,
+        tx_index: header.tx_index,
+        format: header.format,
+        is_vote: header.is_vote,
         delivery,
-        raw_tx: frame.slice(FRAME_HEADER_BYTES..FRAME_HEADER_BYTES + tx_len),
+        raw_tx: frame.slice(FRAME_HEADER_BYTES..FRAME_HEADER_BYTES + header.tx_len),
     })
 }
 
-fn read_short_u16(buf: &[u8]) -> Option<(usize, usize)> {
-    let mut val = 0usize;
-    for i in 0..3 {
-        let byte = *buf.get(i)?;
-        if i == 2 && byte > 0x03 {
-            return None;
-        }
-        val |= usize::from(byte & 0x7f) << (i * 7);
-        if (byte & 0x80) == 0 {
-            if i > 0 && byte == 0 {
-                return None;
-            }
-            return Some((val, i + 1));
-        }
-    }
-    None
+/// Zero-copy decode consuming an owned [`Bytes`] buffer without bumping its atomic refcount.
+pub fn decode_tx_frame_owned(
+    mut frame: Bytes,
+    delivery: ShredsQuicDelivery,
+) -> Result<ShredsQuicTransaction, ShredsQuicError> {
+    let header = parse_frame_header(&frame)?;
+    let raw_tx = frame.split_off(FRAME_HEADER_BYTES);
+    Ok(ShredsQuicTransaction {
+        slot: header.slot,
+        entry_index: header.entry_index,
+        tx_index: header.tx_index,
+        format: header.format,
+        is_vote: header.is_vote,
+        delivery,
+        raw_tx,
+    })
 }

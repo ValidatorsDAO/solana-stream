@@ -4,6 +4,7 @@ mod batches;
 mod bench;
 mod config;
 mod receive;
+mod receive_recovery;
 mod watch;
 
 /// The SDK's decoding of a shred Agave's `Shredder` made.

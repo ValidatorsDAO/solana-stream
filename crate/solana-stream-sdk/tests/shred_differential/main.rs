@@ -14,7 +14,10 @@
 //! prints how many inputs each test compared.
 
 mod damaged;
+mod damaged_limits;
 mod decoders;
 mod inputs;
+mod packet;
 mod signature;
 mod whole;
+mod whole_edges;

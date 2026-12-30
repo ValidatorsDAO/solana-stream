@@ -1,10 +1,13 @@
 const assert = require('node:assert/strict')
+
 const { test } = require('node:test')
+
 const {
   SubscribeUpdate,
   SubscribeUpdateAccountInfo,
   SubscribeUpdateDeshred,
 } = require('@triton-one/yellowstone-grpc')
+
 const {
   signedV1Transfer,
 } = require('../../solana-entry-decoder/test/fixtures/wire.cjs')
@@ -27,9 +30,11 @@ for (const config of [
         },
       },
     })
+
     const decoded = SubscribeUpdate.decode(
       SubscribeUpdate.encode(update).finish(),
     )
+
     const actual = decoded.transaction.transaction.transaction.message.config
     assert.ok(actual, 'empty config must still distinguish v1 from v0')
     for (const [key, value] of Object.entries(config))
@@ -40,6 +45,7 @@ for (const config of [
 for (const count of [64, 65, 96, 97]) {
   test(`Subscribe and SubscribeDeshred retain ${count} v1 account keys`, () => {
     const { keys, signature, accounts, transfer } = signedV1Transfer(count)
+
     const transaction = {
       signatures: [signature],
       message: {
@@ -57,6 +63,7 @@ for (const count of [64, 65, 96, 97]) {
         instructions: [{ programIdIndex: count - 1, accounts, data: transfer }],
       },
     }
+
     const update = SubscribeUpdate.fromPartial({
       transaction: {
         slot: '123',
@@ -68,12 +75,14 @@ for (const count of [64, 65, 96, 97]) {
         },
       },
     })
+
     const deshred = SubscribeUpdateDeshred.fromPartial({
       deshredTransaction: {
         slot: '123',
         transaction: { signature, transaction },
       },
     })
+
     const confirmed = SubscribeUpdate.decode(
       SubscribeUpdate.encode(update).finish(),
     ).transaction
@@ -84,6 +93,7 @@ for (const count of [64, 65, 96, 97]) {
     assert.equal(confirmed.transaction.index, '9')
     for (const stream of [confirmed, observed]) {
       assert.equal(stream.slot, '123')
+
       const message = stream.transaction.transaction.message
       assert.equal(message.config.computeUnitLimit, 200000)
       assert.equal(message.config.loadedAccountsDataSizeLimit, 64 * 1024 * 1024)
@@ -95,6 +105,7 @@ for (const count of [64, 65, 96, 97]) {
         message.accountKeys.map((k) => Buffer.from(k)),
         keys,
       )
+
       const ix = message.instructions[0]
       assert.equal(ix.programIdIndex, count - 1)
       assert.deepEqual(Buffer.from(ix.accounts), accounts)
@@ -120,8 +131,10 @@ test('block metadata retains the numeric Yellowstone 18 reward type on the wire'
       rewards: { rewards: [{ pubkey: 'recipient', rewardType: 7 }] },
     },
   })
+
   const decoded = SubscribeUpdate.decode(SubscribeUpdate.encode(block).finish())
   assert.equal(decoded.blockMeta.rewards.rewards[0].rewardType, 7)
+
   const json = SubscribeUpdate.toJSON(decoded)
   assert.equal(json.blockMeta.rewards.rewards[0].rewardType, 'UNRECOGNIZED')
 })

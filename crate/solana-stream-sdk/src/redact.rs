@@ -46,6 +46,7 @@ pub fn redact_url(url: &str) -> String {
             if let Some(port) = parsed.port() {
                 out.push_str(&format!(":{port}"));
             }
+
             let has_more = !parsed.username().is_empty()
                 || parsed.password().is_some()
                 || parsed.path() != "/"
@@ -114,6 +115,7 @@ mod tests {
         for secret in ["pw", "TOKEN", "SECRET", "frag"] {
             assert!(!redacted.contains(secret), "{secret} leaked: {redacted}");
         }
+
         assert_eq!(
             redacted,
             "rpc=https://edge.erpc.global:8443/…, then \"http://grpc-ams1.erpc.global\" and \
@@ -130,6 +132,7 @@ mod tests {
         for secret in ["SEC", "RE)T", "TOKEN", "[1]", "{2}"] {
             assert!(!redacted.contains(secret), "{secret} leaked: {redacted}");
         }
+
         assert_eq!(redacted, "(https://h.example/…), then https://h.example/….");
         assert_eq!(redact_url("https://not a url/?k=SECRET"), "https://…");
     }

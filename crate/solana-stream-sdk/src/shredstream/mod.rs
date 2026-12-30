@@ -9,9 +9,7 @@ pub mod quic_wire;
 
 pub use filter::{ShredsFilter, ShredsTxFilter};
 pub use quic::{ShredsQuicBuilder, ShredsQuicSubscription};
-pub use quic_endpoint::{
-    parse_quic_endpoint, ShredsQuicClient, ShredsQuicEndpointBuilder,
-};
+pub use quic_endpoint::{parse_quic_endpoint, ShredsQuicClient, ShredsQuicEndpointBuilder};
 pub use quic_wire::{
     decode_control_ack, decode_tx_frame, encode_control_request, encode_tx_frame,
     ShredsQuicDelivery, ShredsQuicError, ShredsQuicSubscribeAck, ShredsQuicTransaction,
@@ -146,7 +144,7 @@ impl ShredstreamClient {
         }
     }
 
-    /// Create a server-side filtered `SubscribeEntriesRequest` matching transaction addresses and/or vote status.
+    /// Create a server-side filtered `SubscribeEntriesRequest` matching target program/account addresses.
     #[must_use]
     pub fn create_entries_request_for_transactions(
         filter_name: impl Into<String>,

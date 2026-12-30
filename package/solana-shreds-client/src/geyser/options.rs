@@ -112,15 +112,19 @@ pub fn builder(
                 )
             })?;
     }
+
     if let Some(interval) = ms(options.grpc_http2_keep_alive_interval) {
         builder = builder.http2_keep_alive_interval(interval);
     }
+
     if let Some(timeout) = ms(options.grpc_keep_alive_timeout) {
         builder = builder.keep_alive_timeout(timeout);
     }
+
     if let Some(enabled) = options.grpc_keep_alive_while_idle {
         builder = builder.keep_alive_while_idle(enabled);
     }
+
     if let Some(algorithm) = options.grpc_default_compression_algorithm {
         let encoding = match algorithm {
             0 => CompressionEncoding::Gzip,
@@ -135,6 +139,7 @@ pub fn builder(
             .send_compressed(encoding)
             .accept_compressed(encoding);
     }
+
     if let Some(reconnect) = reconnect {
         builder = builder.set_reconnect_config(reconnect.into_config()?);
     }
@@ -144,7 +149,10 @@ pub fn builder(
 impl GeyserReconnectOptions {
     fn into_config(self) -> Result<ReconnectConfig> {
         if self.enabled.is_some() || self.slot_retention.is_some() {
-            return Err(invalid("reconnect.enabled and slotRetention are unsupported; use subscribeWithReconnect() with backoff, policy and slotsBehind"));
+            return Err(invalid(concat!(
+                "reconnect.enabled and slotRetention are unsupported; ",
+                "use subscribeWithReconnect() with backoff, policy and slotsBehind",
+            )));
         }
         let policy = match (self.policy.as_deref(), self.slots_behind) {
             (Some("NoReplay"), None) => ReconnectPolicy::NoReplay,

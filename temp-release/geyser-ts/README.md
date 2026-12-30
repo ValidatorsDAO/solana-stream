@@ -77,7 +77,7 @@ GEYSER_LOG_SUBSCRIBE=1
 - A terminal subscription error stops the metrics timer, clears waiting events and rejects `runGeyser` immediately. An already-running handler owns its promise and may still finish. Applications that cancel external work can do so in their error handler.
 - Code-based subscription filters in TypeScript (`src/utils/filter.ts`)
 - Optional runtime metrics logging (rates, queue size, drops)
-- Default filters drop vote/failed transactions to reduce traffic
+- Default filters drop failed transactions and target specific addresses (set `vote: false` for pre-Alpenglow compatibility)
 
 Tip: start with slots, then add filters as needed. When resuming from `fromSlot`,
 duplicates are expected.

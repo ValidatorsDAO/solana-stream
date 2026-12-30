@@ -1,45 +1,40 @@
 //! Read-only startup discovery. Only the operator's adapter or the v4 compatibility
 //! path enumerates accounts. The regular read RPC supplies the balances and pool data.
 use crate::engine::deserialize_pool_lenient;
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use serde::Deserialize;
-use serde_json::json;
 use serde_with::{serde_as, DisplayFromStr};
 use solana_account::Account;
-use solana_account_decoder::{UiAccountData, UiAccountEncoding, UiDataSliceConfig};
+use solana_account_decoder::UiAccountEncoding;
 use solana_commitment_config::CommitmentConfig;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
 use solana_rpc_client_api::{
-    config::{RpcAccountInfoConfig, RpcProgramAccountsConfig},
-    filter::{Memcmp, RpcFilterType},
-    request::{RpcRequest, TokenAccountsFilter},
-    response::{Response, RpcKeyedAccount},
+    config::RpcAccountInfoConfig,
 };
 use solana_sdk::pubkey::Pubkey;
 use spl_token_2022_interface::{
     extension::StateWithExtensions,
     state::{Account as TokenAccount, AccountState},
 };
-use std::{
-    collections::{BTreeMap, HashSet},
-    time::Duration,
-};
-use ultima_swap_pumpfun::accounts::POOL_DISCRIMINATOR;
 use ultima_swap_pumpfun::{
     ASSOCIATED_TOKEN_PROGRAM, PUMP_AMM_PROGRAM_ID, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, WSOL_MINT,
 };
 
 // getMultipleAccounts accepts at most 100 keys. Keep each token account and its
 // pool in the same response context.
-const PAIRS_PER_READ: usize = 50;
-const MAX_PAGES: usize = 128;
-const MAX_PAIRS: usize = 4096;
-const MAX_PAGE_BYTES: usize = 128 * 1024;
+mod sources;
+
+use sources::{indexed_candidates, legacy_candidates};
+
+pub(super) const PAIRS_PER_READ: usize = 50;
+pub(super) const MAX_PAGES: usize = 128;
+pub(super) const MAX_PAIRS: usize = 4096;
+pub(super) const MAX_PAGE_BYTES: usize = 128 * 1024;
 
 #[serde_as]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct Candidate {
+pub(super) struct Candidate {
     #[serde_as(as = "DisplayFromStr")]
     token_account: Pubkey,
     #[serde_as(as = "DisplayFromStr")]
@@ -58,7 +53,7 @@ pub struct Holding {
 #[serde_as]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Page {
+pub(super) struct Page {
     #[serde_as(as = "DisplayFromStr")]
     owner: Pubkey,
     genesis_hash: String,
@@ -123,7 +118,7 @@ pub async fn discover(
     Ok(holdings)
 }
 
-fn read_config(slot: u64) -> RpcAccountInfoConfig {
+pub(super) fn read_config(slot: u64) -> RpcAccountInfoConfig {
     RpcAccountInfoConfig {
         encoding: Some(UiAccountEncoding::Base64),
         commitment: Some(CommitmentConfig::finalized()),
@@ -132,7 +127,7 @@ fn read_config(slot: u64) -> RpcAccountInfoConfig {
     }
 }
 
-fn wallet_ata(owner: &Pubkey, mint: &Pubkey, program: &Pubkey) -> Pubkey {
+pub(super) fn wallet_ata(owner: &Pubkey, mint: &Pubkey, program: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(
         &[owner.as_ref(), program.as_ref(), mint.as_ref()],
         &ASSOCIATED_TOKEN_PROGRAM,
@@ -140,7 +135,7 @@ fn wallet_ata(owner: &Pubkey, mint: &Pubkey, program: &Pubkey) -> Pubkey {
     .0
 }
 
-fn verify(
+pub(super) fn verify(
     owner: Pubkey,
     pair: Candidate,
     token: &Account,
@@ -185,176 +180,8 @@ fn verify(
     }))
 }
 
-async fn indexed_candidates(
-    url: &str,
-    owner: Pubkey,
-    genesis: &str,
-    floor: u64,
-) -> Result<(u64, Vec<Candidate>)> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
-    let mut cursor: Option<String> = None;
-    let mut seen = HashSet::new();
-    let mut snapshot = None;
-    let mut pairs = BTreeMap::new();
-    for _ in 0..MAX_PAGES {
-        let mut response = client
-            .post(url)
-            .json(&json!({
-                "owner": owner.to_string(), "genesisHash": genesis, "commitment": "finalized",
-                "minContextSlot": floor, "cursor": cursor,
-            }))
-            .send()
-            .await
-            .map_err(reqwest::Error::without_url)
-            .context("Position index request failed")?;
-        ensure!(
-            response.status().is_success(),
-            "Position index returned HTTP {}",
-            response.status().as_u16()
-        );
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(reqwest::Error::without_url)?
-        {
-            ensure!(
-                chunk.len() <= MAX_PAGE_BYTES - bytes.len(),
-                "Position index page exceeds limit"
-            );
-            bytes.extend_from_slice(&chunk);
-        }
-        let page: Page = serde_json::from_slice(&bytes).context("Invalid position index page")?;
-        ensure!(
-            page.owner == owner && page.genesis_hash == genesis,
-            "Position index wallet or cluster mismatch"
-        );
-        ensure!(
-            page.context_slot >= floor
-                && *snapshot.get_or_insert(page.context_slot) == page.context_slot,
-            "Stale or inconsistent position index snapshot"
-        );
-        for pair in page.positions {
-            if let Some(previous) = pairs.insert(pair.token_account, pair) {
-                ensure!(
-                    previous == pair,
-                    "Position index returned conflicting pools for one token account"
-                );
-            }
-        }
-        ensure!(
-            pairs.len() <= MAX_PAIRS,
-            "Position index exceeds account limit"
-        );
-        match page.next_cursor {
-            serde_json::Value::Null => {
-                return Ok((page.context_slot, pairs.into_values().collect()))
-            }
-            serde_json::Value::String(next) if !next.is_empty() && seen.insert(next.clone()) => {
-                cursor = Some(next)
-            }
-            _ => bail!("Invalid or repeated position index cursor"),
-        }
-    }
-    bail!("Position index exceeds page limit")
-}
-
-// Migration path for existing v4.x operators. Use the same point-read validation
-// after discovery; an unavailable scan never becomes an empty wallet.
-async fn legacy_candidates(
-    rpc: &RpcClient,
-    owner: Pubkey,
-    floor: u64,
-) -> Result<(u64, Vec<Candidate>)> {
-    let mut latest = floor;
-    let mut pairs = BTreeMap::new();
-    for program in [TOKEN_PROGRAM, TOKEN_2022_PROGRAM] {
-        let result = rpc
-            .get_token_accounts_by_owner_with_commitment(
-                &owner,
-                TokenAccountsFilter::ProgramId(program),
-                CommitmentConfig::finalized(),
-            )
-            .await
-            .map_err(|_| {
-                anyhow!("Wallet account scan failed; configure POSITION_DISCOVERY_URL on Agave v5")
-            })?;
-        ensure!(result.context.slot >= floor, "Stale wallet scan");
-        latest = latest.max(result.context.slot);
-        for keyed in result.value {
-            let UiAccountData::Json(parsed) = keyed.account.data else {
-                bail!("Invalid wallet scan data")
-            };
-            let info = &parsed.parsed["info"];
-            let mint: Pubkey = info["mint"].as_str().context("Missing mint")?.parse()?;
-            let amount: u64 = info["tokenAmount"]["amount"]
-                .as_str()
-                .context("Missing token amount")?
-                .parse()?;
-            if mint == WSOL_MINT || amount == 0 {
-                continue;
-            }
-            let token_account: Pubkey = keyed.pubkey.parse()?;
-            if token_account != wallet_ata(&owner, &mint, &program) {
-                log::warn!("Ignoring non-associated token account {token_account}; the sell builder spends the wallet ATA");
-                continue;
-            }
-            let filters = [
-                (0, POOL_DISCRIMINATOR.as_slice()),
-                (43, WSOL_MINT.as_ref()),
-                (75, mint.as_ref()),
-            ]
-            .map(|(offset, bytes)| {
-                RpcFilterType::Memcmp(Memcmp::new_raw_bytes(offset, bytes.to_vec()))
-            });
-            let config = RpcProgramAccountsConfig {
-                filters: Some(filters.to_vec()),
-                account_config: RpcAccountInfoConfig {
-                    data_slice: Some(UiDataSliceConfig {
-                        offset: 0,
-                        length: 0,
-                    }),
-                    ..read_config(result.context.slot)
-                },
-                with_context: Some(true),
-                ..Default::default()
-            };
-            let pools: Response<Vec<RpcKeyedAccount>> = rpc
-                .send(
-                    RpcRequest::GetProgramAccounts,
-                    json!([PUMP_AMM_PROGRAM_ID.to_string(), config]),
-                )
-                .await
-                .map_err(|_| {
-                    anyhow!(
-                        "Pool scan for {mint} failed; configure POSITION_DISCOVERY_URL on Agave v5"
-                    )
-                })?;
-            ensure!(pools.context.slot >= result.context.slot, "Stale pool scan");
-            latest = latest.max(pools.context.slot);
-            let mut selected: Option<Pubkey> = None;
-            for account in pools.value {
-                let key: Pubkey = account.pubkey.parse()?;
-                selected = Some(selected.map_or(key, |previous| previous.min(key)));
-            }
-            if let Some(pool) = selected {
-                pairs.insert(
-                    token_account,
-                    Candidate {
-                        token_account,
-                        pool,
-                    },
-                );
-            } else {
-                log::info!("No supported WSOL-base PumpSwap pool for {mint}");
-            }
-        }
-    }
-    Ok((latest, pairs.into_values().collect()))
-}
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_edge;

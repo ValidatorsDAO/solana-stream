@@ -266,7 +266,14 @@ pub(super) async fn process_ready_batch(
 
 fn format_status(slot: u64, version: u16, fec_set: u32, st: &BatchStatus) -> String {
     format!(
-        "slot={} ver={} fec_set={} have_data={} code={} required_data={:?} required_data_from_data={:?} required_data_from_code={:?} data_complete_seen={} missing_preview={:?} missing_ranges={:?} dup_data={} dup_code={} expected_first_coding_index={:?} expected_num_data={:?} expected_num_coding={:?} coding_summary={}",
+        concat!(
+            "slot={} ver={} fec_set={} have_data={} code={} ",
+            "required_data={:?} required_data_from_data={:?} ",
+            "required_data_from_code={:?} data_complete_seen={} ",
+            "missing_preview={:?} missing_ranges={:?} dup_data={} dup_code={} ",
+            "expected_first_coding_index={:?} expected_num_data={:?} ",
+            "expected_num_coding={:?} coding_summary={}",
+        ),
         slot,
         version,
         fec_set,

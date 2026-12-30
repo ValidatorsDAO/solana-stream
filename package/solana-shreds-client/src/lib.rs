@@ -1,22 +1,25 @@
 use futures::StreamExt;
 use napi::{
-    bindgen_prelude::{spawn, Function, ToNapiValue, TypeName, Uint8ArraySlice, Unknown},
-    sys,
+    bindgen_prelude::{spawn, Function, Unknown},
     threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
     tokio::{task::AbortHandle, time},
-    Env, Error, JsValue, Result, Status, ValueType,
+    Error, JsValue, Result, Status, ValueType,
 };
 use napi_derive::napi;
 use serde::Serialize;
 use solana_stream_sdk::{ShredstreamClient, SubscribeEntriesRequest};
-use std::{
-    sync::Once,
-    time::{Duration, Instant},
-};
+use std::{sync::Once, time::Duration};
 
 mod geyser;
 mod quic;
 mod request;
+mod stream;
+mod types;
+
+pub use types::Bytes;
+pub use types::StaticStr;
+
+use stream::{describe, notify_status, resolve_idle_timeout, run_with_reconnect};
 
 /// Shreds never pause for long, so a longer silence means that the connection is gone.
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -36,26 +39,26 @@ pub(crate) fn install_rustls_provider() {
 
 #[napi(object)]
 pub struct ShredsStreamOptions {
-    /// Subscribe again when the stream ends or cannot be opened. Shreds are not replayed:
-    /// what was sent in between is lost. Default: false.
+    /// Subscribe again when the stream ends or cannot be opened. Shreds are not replayed.
+    /// Default: `false`.
     pub reconnect: Option<bool>,
-    /// End a stream that delivers nothing for this long. 0 turns this off, for filters that
-    /// match rarely; opening a stream then still ends after 30 s. Default: 30000.
+    /// Close a stream that delivered nothing for this many milliseconds (`0` for never).
+    /// Default: `30000` when this object or `onStatusCallback` is passed.
     pub idle_timeout_ms: Option<u32>,
 }
 
+/// Passed to `onStatusCallback` whenever the stream opens or stops.
 #[napi(object)]
 pub struct ShredsStreamStatus {
+    /// `"connected"` or `"disconnected"`.
     #[napi(ts_type = "'connected' | 'disconnected'")]
     pub state: String,
-    /// Why the stream ended or could not be opened. Set when `state` is `disconnected`.
+    /// Why the stream stopped, when `state` is `"disconnected"`.
     pub reason: Option<String>,
-    /// When the next subscription starts. Unset when `state` is `connected`, and when there
-    /// is no next one: the stream is over.
+    /// Milliseconds until the next attempt, when `reconnect` is `true`.
     pub retry_in_ms: Option<u32>,
 }
 
-/// An open subscription.
 #[napi]
 pub struct ShredsStream {
     pub(crate) task: AbortHandle,
@@ -80,35 +83,12 @@ pub struct ShredsUpdate {
     pub entries: Bytes,
 }
 
-/// Bytes that JavaScript gets as a `Uint8Array` in memory of its own. napi's `Uint8Array`
-/// lends the memory of Rust instead. A worker thread that ends with messages in the queue
-/// cannot take a loan any more, and napi 3.18 then never frees them.
-#[derive(Default)]
-pub struct Bytes(pub(crate) Vec<u8>);
-
-impl TypeName for Bytes {
-    fn type_name() -> &'static str {
-        "Uint8Array"
-    }
-
-    fn value_type() -> ValueType {
-        ValueType::Object
-    }
-}
-
-impl ToNapiValue for Bytes {
-    unsafe fn to_napi_value(env: sys::napi_env, bytes: Self) -> Result<sys::napi_value> {
-        let array = Uint8ArraySlice::copy_from(&Env::from_raw(env), bytes.0)?;
-        // SAFETY: the caller gives a valid `env`, and the array was made in it.
-        unsafe { ToNapiValue::to_napi_value(env, array) }
-    }
-}
-
 /// Called as `(error, json)` or `(error, update)`.
 enum EntriesCallback {
     Json(ThreadsafeFunction<String>),
     Binary(ThreadsafeFunction<ShredsUpdate>),
 }
+
 /// Called as `(status)`.
 pub(crate) type StatusCallback =
     ThreadsafeFunction<ShredsStreamStatus, Unknown<'static>, ShredsStreamStatus, Status, false>;
@@ -166,8 +146,7 @@ impl ShredsClient {
         )
     }
 
-    /// Like `subscribeEntries`, but the callback gets the bytes of the entries as they
-    /// arrived, and not as the numbers of a JSON text.
+    /// Like `subscribeEntries`, but each update is `{ slot, entries }` with the raw bytes.
     #[napi]
     pub fn subscribe_entries_binary(
         &self,
@@ -205,24 +184,20 @@ impl ShredsClient {
             })
             .transpose()?;
         install_rustls_provider();
-        let endpoint = self.endpoint.clone();
-
         let request = request::parse(&request_json)?;
 
-        // Without the new arguments, nothing ends a stream but the server.
         let watched = options.is_some() || on_status_callback.is_some();
-        let idle_timeout = match options.as_ref().and_then(|o| o.idle_timeout_ms) {
-            Some(0) => None,
-            Some(ms) => Some(Duration::from_millis(ms.into())),
-            None => watched.then_some(IDLE_TIMEOUT),
-        };
+        let idle_timeout = resolve_idle_timeout(
+            options.as_ref().and_then(|o| o.idle_timeout_ms),
+            watched,
+            IDLE_TIMEOUT,
+        );
         let stream = Stream {
-            endpoint,
+            endpoint: self.endpoint.clone(),
             request,
             on_receive_callback,
             on_status_callback,
             reconnect: options.and_then(|o| o.reconnect).unwrap_or(false),
-            // Filters that match rarely say nothing about how long a server takes to answer.
             open_timeout: if watched {
                 idle_timeout.unwrap_or(IDLE_TIMEOUT)
             } else {
@@ -231,13 +206,10 @@ impl ShredsClient {
             idle_timeout: idle_timeout.unwrap_or(Duration::MAX),
         };
         let task = spawn(stream.run()).abort_handle();
-
         Ok(ShredsStream { task })
     }
 }
 
-// Keep the published JSON callback, including its field order. Serialize the
-// borrowed wire bytes directly instead of constructing a Value for every byte.
 #[derive(Serialize)]
 struct EntriesUpdate<'a> {
     entries: &'a [u8],
@@ -254,55 +226,17 @@ struct Stream {
     idle_timeout: Duration,
 }
 
-/// The error with its causes: "transport error" alone does not say what went wrong.
-pub(crate) fn describe(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        let cause_text = cause.to_string();
-        if !text.ends_with(&cause_text) {
-            text = format!("{text}: {cause_text}");
-        }
-        source = cause.source();
-    }
-    text
-}
-
 impl Stream {
     async fn run(self) {
-        let mut delay = RETRY_MIN;
-        loop {
-            let started = Instant::now();
-            let reason = match self.stream_once().await {
-                Ok(()) => "the server ended the stream".to_string(),
-                Err(reason) => reason,
-            };
-            if started.elapsed() > RETRY_MAX {
-                delay = RETRY_MIN;
-            }
-            if self.on_status_callback.is_none() {
-                eprintln!("Stream error: {reason}");
-            }
-            self.notify(ShredsStreamStatus {
-                state: "disconnected".to_string(),
-                reason: Some(reason),
-                retry_in_ms: self.reconnect.then_some(delay.as_millis() as u32),
-            });
-            if !self.reconnect {
-                return;
-            }
-            time::sleep(delay).await;
-            delay = (delay * 2).min(RETRY_MAX);
-        }
+        run_with_reconnect(
+            "Stream error",
+            self.reconnect,
+            self.on_status_callback.as_ref(),
+            || self.stream_once(),
+        )
+        .await;
     }
 
-    fn notify(&self, status: ShredsStreamStatus) {
-        if let Some(callback) = &self.on_status_callback {
-            callback.call(status, ThreadsafeFunctionCallMode::NonBlocking);
-        }
-    }
-
-    /// Streams until the server ends the stream, or returns why it failed.
     async fn stream_once(&self) -> std::result::Result<(), String> {
         let open = async {
             let mut client = ShredstreamClient::connect(&self.endpoint)
@@ -316,11 +250,15 @@ impl Stream {
         let mut stream = time::timeout(self.open_timeout, open)
             .await
             .map_err(|_| format!("no answer for {:?}", self.open_timeout))??;
-        self.notify(ShredsStreamStatus {
-            state: "connected".to_string(),
-            reason: None,
-            retry_in_ms: None,
-        });
+
+        notify_status(
+            self.on_status_callback.as_ref(),
+            ShredsStreamStatus {
+                state: "connected".to_string(),
+                reason: None,
+                retry_in_ms: None,
+            },
+        );
 
         while let Some(slot_entry) = time::timeout(self.idle_timeout, stream.next())
             .await

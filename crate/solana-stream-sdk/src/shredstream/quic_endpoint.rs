@@ -55,7 +55,6 @@ impl ShredsQuicClient {
     }
 
     /// Starts configuring a Shreds QUIC subscription to a hostname, `host:port`, or URL.
-    #[must_use]
     pub fn endpoint(endpoint: impl AsRef<str>) -> ShredsQuicEndpointBuilder {
         ShredsQuicEndpointBuilder {
             raw_endpoint: endpoint.as_ref().to_owned(),
@@ -70,7 +69,6 @@ impl ShredsQuicClient {
     }
 
     /// Starts configuring a Shreds QUIC connection to a pre-resolved `SocketAddr` and TLS `server_name`.
-    #[must_use]
     pub fn builder(endpoint: SocketAddr, server_name: impl Into<String>) -> ShredsQuicBuilder {
         ShredsQuicBuilder::new(endpoint, server_name.into())
     }
@@ -96,7 +94,10 @@ impl fmt::Debug for ShredsQuicEndpointBuilder {
             .field("endpoint", &self.raw_endpoint)
             .field("server_name_override", &self.server_name_override)
             .field("bind_addr", &self.bind_addr)
-            .field("auth_token", &self.auth_token.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "auth_token",
+                &self.auth_token.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("filter", &self.filter)
             .field("connect_timeout", &self.connect_timeout)
             .finish()
@@ -221,9 +222,9 @@ pub fn parse_quic_endpoint(raw: &str) -> Result<(String, u16), ShredsQuicError> 
 }
 
 fn parse_nonzero_port(port_str: &str) -> Result<u16, ShredsQuicError> {
-    let port: u16 = port_str.parse().map_err(|_| {
-        ShredsQuicError::InvalidConfig(format!("invalid UDP port '{port_str}'"))
-    })?;
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| ShredsQuicError::InvalidConfig(format!("invalid UDP port '{port_str}'")))?;
     if port == 0 {
         return Err(ShredsQuicError::InvalidConfig(
             "UDP port must be non-zero".to_owned(),
@@ -242,9 +243,7 @@ async fn resolve_quic_addr(
     }
     let resolved = tokio::time::timeout(timeout, lookup_host((host, port)))
         .await
-        .map_err(|_| {
-            ShredsQuicError::Transport(format!("DNS lookup timed out for {host}:{port}"))
-        })?
+        .map_err(|_| ShredsQuicError::Transport(format!("DNS lookup timed out for {host}:{port}")))?
         .map_err(|e| {
             ShredsQuicError::Transport(format!("DNS lookup failed for {host}:{port}: {e}"))
         })?;
@@ -258,6 +257,8 @@ async fn resolve_quic_addr(
         }
     }
     fallback.ok_or_else(|| {
-        ShredsQuicError::Transport(format!("DNS lookup returned no addresses for {host}:{port}"))
+        ShredsQuicError::Transport(format!(
+            "DNS lookup returned no addresses for {host}:{port}"
+        ))
     })
 }

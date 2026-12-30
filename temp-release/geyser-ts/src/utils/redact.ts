@@ -82,5 +82,8 @@ export const plaintextTokenWarning = (
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
   if (parsed.protocol !== 'http:' || local) return null
-  return `X_TOKEN is sent unencrypted to ${redactUrl(endpoint)}: use an https:// endpoint, or leave X_TOKEN unset if the endpoint authorizes by IP`
+  return (
+    `X_TOKEN is sent unencrypted to ${redactUrl(endpoint)}: ` +
+    'use an https:// endpoint, or leave X_TOKEN unset if the endpoint authorizes by IP'
+  )
 }
