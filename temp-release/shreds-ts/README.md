@@ -41,7 +41,7 @@ pnpm i
 import {
   // decodeEntries,
   subscribeShreds,
-} from '@validators-dao/solana-stream-sdk'
+} from '@validators-dao/solana-stream-sdk/shreds'
 import 'dotenv/config'
 // import { logDecodedEntries } from '@/utils/logDecodedEntries'
 
@@ -79,7 +79,7 @@ subscribeShreds(endpoint, {
 startLatencyCheck()
 ```
 
-The client subscribes again when the stream ends, cannot be opened or delivers nothing for 30 s. It needs SDK 4.2.0 or later.
+The client subscribes again when the stream ends, cannot be opened or delivers nothing for 30 s. It needs SDK 4.6.0 or later.
 
 Make sure your `.env` file contains the correct `SHREDS_ENDPOINT` and `SOLANA_RPC_ENDPOINT` variable.
 

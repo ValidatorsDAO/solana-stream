@@ -1,4 +1,4 @@
-import { bs58, type DecodedEntry } from '@validators-dao/solana-stream-sdk'
+import { bs58, type DecodedEntry } from '@validators-dao/solana-stream-sdk/shreds'
 
 export function logDecodedEntries(entries: DecodedEntry[]) {
   entries.forEach(({ hash, numHashes, transactions }, entryIdx) => {
