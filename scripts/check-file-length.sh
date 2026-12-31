@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 ELSOUL LABO B.V.
 # SPDX-License-Identifier: Apache-2.0
 #
-# Every tracked .rs, .ts, .js, .mjs, or .cjs source file stays within:
+# Every tracked .rs, .ts, .js, .mjs, .cjs, .py or .go source file that was not generated stays
+# within:
 #   - 320 lines
 #   - 12,000 bytes
 #   - 240 characters per line
@@ -28,7 +29,7 @@ while IFS= read -r -d '' file; do
     echo "$file has a line of $max_len chars, more than 240" >&2
     status=1
   fi
-done < <(git ls-files -z -- '*.rs' '*.ts' '*.js' '*.mjs' '*.cjs')
+done < <(git ls-files -z -- '*.rs' '*.ts' '*.js' '*.mjs' '*.cjs' '*.py' '*.go' ':!*_pb2.py' ':!*.pb.go')
 
 ((checked > 0)) || { echo "no file was checked" >&2; exit 2; }
 echo "checked $checked files"

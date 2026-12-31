@@ -310,3 +310,180 @@ jobs:
           set -euo pipefail
           cargo tree -p solana-stream-sdk -e normal,build --target all --prefix none \
             | bash ../../scripts/check-udp-deps.sh
+
+  # The server of bench/cases. The tests of the Python and Go packages play the cases with it.
+  # It stands on the Rust SDK, whose protobuf-src does not build on Windows. There, the packages
+  # run their other tests, which bring servers of their own.
+  stream-cases:
+    name: Stream case server (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build -p stream-cases --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stream-cases-${{ matrix.os }}
+          path: target/debug/stream-cases
+          if-no-files-found: error
+
+  python:
+    name: Python SDK (${{ matrix.python }}, ${{ matrix.os }}${{ matrix.oldest && ', oldest dependencies' || '' }})
+    needs: stream-cases
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ['3.11', '3.12', '3.13', '3.14']
+        oldest: ['']
+        include:
+          - { os: ubuntu-latest, python: '3.11', oldest: 'grpcio==1.67.1 protobuf==6.31.1' }
+          - { os: macos-latest, python: '3.14' }
+          - { os: windows-latest, python: '3.14' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.os != 'windows-latest'
+        with:
+          name: stream-cases-${{ matrix.os }}
+          path: target/debug
+      - name: Make the case server executable
+        if: matrix.os != 'windows-latest'
+        run: chmod +x target/debug/stream-cases
+      - name: Install the package and the starter
+        run: pip install -e 'package/python[dev]' -r client/geyser-py/requirements.txt ${{ matrix.oldest }}
+      - name: Lint and types
+        if: matrix.python == '3.14' && matrix.os == 'ubuntu-latest'
+        run: |
+          ruff check package/python client/geyser-py
+          ruff format --check package/python client/geyser-py
+          ruff check --config package/python/pyproject.toml bench
+          ruff format --check --config package/python/pyproject.toml bench
+          (cd package/python && mypy)
+      - name: Test, with the shared cases where their server runs
+        working-directory: package/python
+        env:
+          # With a path, a missing server is an error. Without one, the cases are skipped.
+          STREAM_CASES: ${{ matrix.os != 'windows-latest' && format('{0}/target/debug/stream-cases', github.workspace) || '' }}
+        run: python -m pytest
+      - run: python -m pytest
+        working-directory: client/geyser-py
+      # The starter is stopped with Ctrl+C, which one process cannot send to another on Windows.
+      - name: Play the cases to the starter
+        if: matrix.os != 'windows-latest'
+        run: python bench/cases/starter.py python client/geyser-py/main.py
+
+  python-package:
+    name: Python package, installed from the wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - run: bash scripts/check-python-package.sh
+
+  go:
+    name: Go SDK (${{ matrix.os }})
+    needs: stream-cases
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      STREAM_CASES: ${{ matrix.os != 'windows-latest' && format('{0}/target/debug/stream-cases', github.workspace) || '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          cache-dependency-path: '**/go.sum'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.os != 'windows-latest'
+        with:
+          name: stream-cases-${{ matrix.os }}
+          path: target/debug
+      - name: Make the case server executable
+        if: matrix.os != 'windows-latest'
+        run: chmod +x target/debug/stream-cases
+      - name: Format
+        if: matrix.os == 'ubuntu-latest'
+        run: test -z "$(gofmt -l package/go client/geyser-go | tee /dev/stderr)"
+      - name: Test, with the shared cases where their server runs
+        working-directory: package/go
+        run: |
+          go vet ./...
+          go test -race ./...
+      # As `go get` uses it: without go.work, and without cgo.
+      - name: Build it on its own
+        working-directory: package/go
+        env:
+          CGO_ENABLED: '0'
+          GOWORK: 'off'
+        run: go build ./...
+      # Not on Windows, where Git checks go.sum out with other line ends.
+      - name: go.mod and go.sum are tidy
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: package/go
+        env:
+          GOWORK: 'off'
+        run: go mod tidy -diff
+      - name: Test and build the starter
+        working-directory: client/geyser-go
+        run: |
+          go vet ./...
+          go test ./...
+          go build
+      - name: Play the cases to the starter
+        if: matrix.os != 'windows-latest'
+        run: python3 bench/cases/starter.py client/geyser-go/geyser-go
+
+  geyser-messages:
+    name: Python and Go message types match the proto files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          cache-dependency-path: '**/go.sum'
+      - run: pip install grpcio-tools==1.74.0
+      - name: Fetch the crate that the proto files come from
+        run: |
+          rustup toolchain install
+          cargo fetch --locked
+      - run: scripts/generate-geyser.sh --check

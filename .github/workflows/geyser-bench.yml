@@ -1,13 +1,17 @@
 name: Geyser client comparison
 
-# GeyserClient of the TypeScript SDK and the official client it stands on, in turn on one
-# runner: bench/geyser.mjs. Compare the two clients of a run, not runs with each other.
+# On one runner, one after the other: GeyserClient of the TypeScript SDK and the official client
+# it stands on (bench/geyser.mjs), and in the other job the Python SDK, grpcio alone and the Go
+# SDK (bench/geyser.py, package/go). Compare the clients of a job, not jobs or runs.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/geyser-bench.yml'
       - 'bench/geyser.mjs'
+      - 'bench/geyser.py'
+      - 'package/go/*.go'
+      - 'package/python/src/solana_stream_sdk/*.py'
       - 'package/solana-stream-sdk/src/geyser-*.ts'
 
 permissions:
@@ -44,3 +48,37 @@ jobs:
             echo "::endgroup::"
           done
           node bench/geyser.mjs 0 5 subscribeWithReconnect
+
+  python-go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: geyser-bench
+      - run: cargo build --release --locked -p stream-cases
+      - run: pip install ./package/python
+      - name: Python, five rounds at each rate, 0 is as fast as the client takes them
+        run: |
+          lscpu | grep 'Model name'
+          for rate in 0 3000 300; do
+            echo "::group::$rate updates a second"
+            python bench/geyser.py "$rate" 5
+            echo "::endgroup::"
+          done
+      - name: Go, five rounds, as fast as the client takes them
+        working-directory: package/go
+        env:
+          STREAM_CASES: ${{ github.workspace }}/target/release/stream-cases
+        run: go test -run '^$' -bench Updates -benchtime 3s -count 5 .

@@ -46,6 +46,17 @@ node_modules/
 .wrangler
 .turbo
 
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Go: what `go build` makes in the starter
+/client/geyser-go/geyser-go
+
 # Rust
 target/
 Cargo.lock
