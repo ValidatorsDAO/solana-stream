@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "solana-stream-sdk"
+version = "0.1.0"
+description = "Real-time Solana data for asyncio: transactions, accounts, slots and blocks over Geyser gRPC"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE.txt"]
+authors = [{ name = "ELSOUL LABO B.V." }]
+keywords = ["asyncio", "erpc", "geyser", "grpc", "solana", "streaming", "yellowstone"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Framework :: AsyncIO",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Typing :: Typed",
+]
+# The generated code needs protobuf 6.31.1 or later, and protobuf promises that 7 runs it too.
+dependencies = ["grpcio>=1.66.2,<2", "protobuf>=6.31.1,<8"]
+
+[project.optional-dependencies]
+dev = [
+  "build>=1.2,<2",
+  "mypy>=1.11,<3",
+  "pytest>=8,<10",
+  "pytest-asyncio>=0.24,<2",
+  "ruff>=0.8,<1",
+  "types-grpcio>=1.0,<2",
+  "types-protobuf>=6,<8",
+]
+
+[project.urls]
+Changelog = "https://github.com/ValidatorsDAO/solana-stream/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/ValidatorsDAO/solana-stream/tree/main/package/python"
+Homepage = "https://github.com/ValidatorsDAO/solana-stream"
+Issues = "https://github.com/ValidatorsDAO/solana-stream/issues"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/LICENSE.txt", "/README.md", "/pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/solana_stream_sdk"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["solana_stream_sdk"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+# Generated. A memcmp filter has a field `bytes`, which hides the type there.
+module = "solana_stream_sdk.proto.*"
+disable_error_code = ["type-arg", "valid-type"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["src/solana_stream_sdk/proto"]
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "UP"]

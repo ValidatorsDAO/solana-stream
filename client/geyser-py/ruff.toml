@@ -1,0 +1,7 @@
+line-length = 100
+
+[lint]
+select = ["ASYNC", "B", "E", "F", "I", "UP"]
+
+[lint.isort]
+known-first-party = ["filters", "seen", "settings"]

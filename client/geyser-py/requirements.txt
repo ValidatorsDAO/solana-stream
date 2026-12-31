@@ -1,0 +1,2 @@
+python-dotenv>=1.0,<2
+solana-stream-sdk>=0.1.0,<0.2

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Python SDK `solana-stream-sdk` 0.1.0 and the Go SDK `github.com/ValidatorsDAO/solana-stream/package/go` 0.1.0 are new in this repository, and not published yet. `subscribe_geyser` and `SubscribeGeyser` open a Geyser gRPC subscription that connects again after a cut or a silence of 30 s, goes on from the last settled slot and says when updates may be missing (`UpdatesLost`). They pass the Geyser cases of `bench/cases`. [Python](package/python/README.md) · [Go](package/go/README.md)
+- The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.
+- [Languages](docs/languages.md) and [Geyser basics](docs/geyser-basics.md) are new. They are for developers who know Python, Go or TypeScript and are new to Solana.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
 - `shreds-ts` imports from `@validators-dao/solana-stream-sdk/shreds`, so it runs on Linux ARM64 (glibc) too.
 - `shreds-ts` subscribes again when the stream ends, cannot be opened or falls silent, and logs why. It stopped receiving without a word before. It uses `subscribeShreds`, and its commented example of decoding uses `decodeEntries`.

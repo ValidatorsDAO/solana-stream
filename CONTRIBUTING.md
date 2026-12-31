@@ -23,6 +23,23 @@ bash scripts/tests/check-oss-hygiene.test.sh
 bash scripts/run-gitleaks.sh git --redact --config .gitleaks.toml --log-opts=--all .
 ```
 
+For the Python and Go packages and their starters. The tests play `bench/cases` with the server that the first line builds, and skip them without it:
+
+```bash
+cargo build -p stream-cases
+
+pip install -e 'package/python[dev]' -r client/geyser-py/requirements.txt
+(cd package/python && ruff check . && ruff format --check . && mypy && python -m pytest)
+(cd client/geyser-py && ruff check . && ruff format --check . && python -m pytest)
+python bench/cases/starter.py python client/geyser-py/main.py
+
+(cd package/go && gofmt -l . && go vet ./... && go test -race ./...)
+(cd client/geyser-go && gofmt -l . && go vet ./... && go test ./... && go build)
+python bench/cases/starter.py client/geyser-go/geyser-go
+```
+
+`scripts/generate-geyser.sh` makes the message types of both from `proto/yellowstone`. When `yellowstone-grpc-proto` moves to a new version, copy its proto files there and run it. `--check` says whether something is out of date.
+
 ## Public repository hygiene
 
 This repository is public. `scripts/check-oss-hygiene.sh` (from elsoul/erpc-sdk) blocks:
