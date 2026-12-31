@@ -1,6 +1,6 @@
 # Solana Stream SDK
 
-[![ERPC Solana Stream SDK. Python, Go, TypeScript, Rust. Built for speed. Solana streams in the language you already use. A metal and green crystal module engraved STREAM, with the four language logos.](docs/assets/solana-stream-hero.png)][solana-stream-start]
+[![ERPC Solana Stream SDK. Your language. Built for speed. Solana streams in Python, Go, TypeScript, and Rust. The four language logos next to a metal and green crystal module engraved STREAM.](docs/assets/solana-stream-hero.png)][solana-stream-start]
 
 **Real-time Solana data for Python, Go, TypeScript, and Rust.**
 
