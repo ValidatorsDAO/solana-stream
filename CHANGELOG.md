@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
+- `shreds-ts` imports from `@validators-dao/solana-stream-sdk/shreds`, so it runs on Linux ARM64 (glibc) too.
 - `shreds-ts` subscribes again when the stream ends, cannot be opened or falls silent, and logs why. It stopped receiving without a word before. It uses `subscribeShreds`, and its commented example of decoding uses `decodeEntries`.
 - `shreds-rs` subscribes again when the stream ends, fails, falls silent for 30 s or cannot be opened, and logs why. Before, it stopped receiving and kept running.
 - The Release workflow can publish the native Shreds client, from the tarball that the Native Shreds package workflow built and tested on the same commit. The TypeScript SDK now names the published version of the native client that it depends on.

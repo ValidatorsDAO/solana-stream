@@ -1,7 +1,7 @@
 import {
   // decodeEntries,
   subscribeShreds,
-} from '@validators-dao/solana-stream-sdk'
+} from '@validators-dao/solana-stream-sdk/shreds'
 import 'dotenv/config'
 // import { logDecodedEntries } from '@/utils/logDecodedEntries'
 
