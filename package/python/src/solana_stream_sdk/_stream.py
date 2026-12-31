@@ -121,7 +121,7 @@ class GeyserStream:
 
             partial = tracker.disconnect()
             now = time.monotonic()
-            refused, oldest = refused_position(end.error)
+            refused, oldest = refused_position(end)
             if refused and start is not None:
                 tracker.lose(oldest, now)
                 self._lost = UpdatesLost(tracker.from_slot)

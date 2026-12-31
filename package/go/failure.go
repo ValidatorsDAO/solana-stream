@@ -58,6 +58,10 @@ func (r *retries) next(end outcome, progress bool, now time.Time) (time.Duration
 		return 0, false
 	}
 	delay := min(firstDelay<<min(r.failed, 10), maxDelay)
+	if end.moved {
+		// The server works, and its oldest slot is gone in a few seconds.
+		delay = firstDelay
+	}
 	r.failed++
 	return delay, true
 }
@@ -88,8 +92,8 @@ var (
 
 // refusedPosition says whether the server cannot start at the slot it was asked for, and the
 // oldest slot it has. 0 when it names none.
-func refusedPosition(err error) (oldest uint64, refused bool) {
-	message := status.Convert(err).Message()
+func refusedPosition(end outcome) (oldest uint64, refused bool) {
+	message := status.Convert(end.err).Message()
 	if match := oldestSlot.FindStringSubmatch(message); match != nil {
 		oldest, _ = strconv.ParseUint(match[1]+match[2], 10, 64)
 		return oldest, true
@@ -99,6 +103,12 @@ func refusedPosition(err error) (oldest uint64, refused bool) {
 			return 0, true
 		}
 	}
-	// LaserStream. Richat uses this code for a client that reads too slowly, too.
-	return 0, status.Code(err) == codes.DataLoss && message != "lagged" && message != "closed"
+	if message == "lagged" || message == "closed" {
+		// Richat, to a client that reads too slowly.
+		return 0, false
+	}
+	// LaserStream has a code of its own for it. ERPC has words of its own, and like any refused
+	// position, they come before the first update.
+	code := status.Code(end.err)
+	return 0, code == codes.DataLoss || code == codes.OutOfRange && !end.accepted
 }

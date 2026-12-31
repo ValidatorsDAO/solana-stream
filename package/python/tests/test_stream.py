@@ -11,6 +11,7 @@ from solana_stream_sdk import (
     GeyserError,
     SubscribeRequest,
     SubscribeUpdate,
+    UpdatesLost,
     _stream,
     subscribe_geyser,
 )
@@ -60,6 +61,31 @@ async def test_a_new_request_reaches_the_open_connection_and_the_next_one(serve)
     assert [(len(r.transactions), r.from_slot) for r in seen] == [(1, 0), (2, 0), (2, 7)]
     assert all("__reconn" in r.slots and "__reconn" in r.blocks_meta for r in seen)
     assert not changed.slots  # The request of the application stays as it is.
+
+
+async def test_a_refused_position_without_the_oldest_slot(serve):
+    """ERPC does not pass on what the server behind it says."""
+    starts = []
+
+    async def script(number, first, context):
+        starts.append(first.from_slot if first.HasField("from_slot") else None)
+        if number == 1:
+            await context.abort(
+                grpc.StatusCode.OUT_OF_RANGE,
+                "ERPC [ERPC_GRPC_REQUEST_FAILED]: The requested range cannot be served.",
+            )
+        await context.write(transaction(900 if number else 100))
+        if number:
+            await forever()
+
+    async with asyncio.timeout(10):
+        async with subscribe_geyser(f"http://{await serve(script)}", transactions()) as stream:
+            events = [await anext(stream) for _ in range(5)]
+    assert [getattr(e, "replay_from_slot", "update") for e in events] == [
+        *("update", 100, None, None, "update")
+    ]
+    assert isinstance(events[3], UpdatesLost)
+    assert starts == [None, 100, None]
 
 
 async def test_a_dead_connection_is_not_used_again(serve):

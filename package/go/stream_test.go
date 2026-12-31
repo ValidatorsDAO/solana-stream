@@ -95,6 +95,40 @@ func wait(stream geyser.Geyser_SubscribeServer) error {
 	return stream.Context().Err()
 }
 
+// ERPC does not pass on what the server behind it says.
+func TestARefusedPositionWithoutTheOldestSlot(t *testing.T) {
+	starts := make(chan uint64, 3)
+	address := serve(t, func(number int, first *geyser.SubscribeRequest, stream geyser.Geyser_SubscribeServer) error {
+		starts <- first.GetFromSlot()
+		switch number {
+		case 0:
+			return stream.Send(transaction(100))
+		case 1:
+			return status.Error(codes.OutOfRange, "ERPC [ERPC_GRPC_REQUEST_FAILED]: The requested range cannot be served.")
+		}
+		return errors.Join(stream.Send(transaction(900)), wait(stream))
+	})
+	stream := subscribe(t, GeyserConfig{Endpoint: "http://" + address})
+	next(t, stream)
+	if cut := next(t, stream).Disconnected; cut == nil || cut.ReplayFromSlot != 100 {
+		t.Fatalf("%+v", cut)
+	}
+	if refused := next(t, stream).Disconnected; refused == nil || refused.ReplayFromSlot != 0 {
+		t.Fatalf("%+v", refused)
+	}
+	if lost := next(t, stream).UpdatesLost; lost == nil || lost.ReplayFromSlot != 0 {
+		t.Fatalf("%+v", lost)
+	}
+	if event := next(t, stream); event.Update.GetTransaction().GetSlot() != 900 {
+		t.Fatalf("%+v", event)
+	}
+	for _, wanted := range []uint64{0, 100, 0} {
+		if start := <-starts; start != wanted {
+			t.Errorf("asked for %d, not %d", start, wanted)
+		}
+	}
+}
+
 func TestANewRequestReachesTheOpenConnectionAndTheNextOne(t *testing.T) {
 	seen := make(chan *geyser.SubscribeRequest, 3)
 	address := serve(t, func(number int, first *geyser.SubscribeRequest, stream geyser.Geyser_SubscribeServer) error {
