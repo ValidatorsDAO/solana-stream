@@ -1,8 +1,8 @@
 # Solana Stream SDK
 
-[![Solana Stream SDK: Rust or TypeScript. Built for speed. Green crystal module with a metal plate.](docs/assets/solana-stream-hero.png)][solana-stream-start]
+[![ERPC Solana Stream SDK. Your language. Built for speed. Solana streams in Rust, Go, TypeScript, and Python. The four language logos next to a metal and green crystal module engraved STREAM.](docs/assets/solana-stream-hero.png)][solana-stream-start]
 
-**Real-time Solana data for Python, Go, TypeScript, and Rust.**
+**Real-time Solana data for Rust, Go, TypeScript, and Python.**
 
 Build indexers, monitors, and event-driven applications with **Geyser gRPC**, **Shreds gRPC**, **Shreds QUIC**, or **UDP Shreds**. One open-source repository with SDKs, working clients, and protocol migration guides.
 
@@ -171,7 +171,16 @@ Issues, fixes, and improvements are welcome. See [Contributing](CONTRIBUTING.md)
 
 Maintained by [Validators DAO](https://github.com/ValidatorsDAO). Licensed under [Apache-2.0](LICENSE.txt). [Powered by Solana](https://solana.com/).
 
-The [ERPC key visual](docs/assets/solana-stream-hero.png) is covered by the
+The [ERPC key visual](docs/assets/solana-stream-hero.png) and the
+[social preview](docs/assets/solana-stream-social-preview.png) are covered by the
 [ELSOUL LABO brand notice](LICENSES/LicenseRef-ELSOUL-LABO-Brand.txt).
+
+The language logos in them belong to their owners, who do not endorse this
+project. The Python logo is a trademark of the Python Software Foundation. The
+[Go gopher](https://go.dev/blog/gopher) was designed by Renee French and is
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The
+TypeScript logo belongs to Microsoft. The Rust logo is owned by the
+[Rust Foundation](https://rustfoundation.org/policy/rust-trademark-policy/) and
+distributed under CC BY.
 
 [solana-stream-start]: #quick-start

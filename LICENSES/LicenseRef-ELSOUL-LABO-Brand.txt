@@ -10,5 +10,5 @@ copies of it that keep this notice. Any other use, including use in
 another project or product, needs the written permission of
 ELSOUL LABO B.V.
 
-The logos of blockchain projects shown in this material belong to those
-projects. No right to them is granted here.
+The logos of blockchain projects and programming languages shown in this
+material belong to their owners. No right to them is granted here.
