@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- The Python SDK `solana-stream-sdk` 0.1.0 and the Go SDK `github.com/ValidatorsDAO/solana-stream/package/go` 0.1.0 are new in this repository, and not published yet. `subscribe_geyser` and `SubscribeGeyser` open a Geyser gRPC subscription that connects again after a cut or a silence of 30 s, goes on from the last settled slot and says when updates may be missing (`UpdatesLost`). They pass the Geyser cases of `bench/cases`. [Python](package/python/README.md) · [Go](package/go/README.md)
 - The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.
 - [Languages](docs/languages.md) and [Geyser basics](docs/geyser-basics.md) are new. They are for developers who know Python, Go or TypeScript and are new to Solana.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
@@ -23,6 +22,15 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
+
+## Python SDK 0.1.0 and Go SDK 0.1.0 - 2026-12-31
+
+Published from commit `6574576d`. [Python package](https://pypi.org/project/solana-stream-sdk/0.1.0/) · [Go module](https://pkg.go.dev/github.com/ValidatorsDAO/solana-stream/package/go@v0.1.0)
+
+- **Python:** `pip install solana-stream-sdk`, published with PyPI trusted publishing and attestations. The wheel has SHA-256 `367ca08004a877cd138f843e5c448a600c97462f501aadae8f6cde12bb377428` and the source archive `98091cc7090739d29f4c12dba1729752b37a57917c741d2e9dc4611abbaadf51`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53024059966)
+- **Go:** `go get github.com/ValidatorsDAO/solana-stream/package/go`, published as the tag `package/go/v0.1.0`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53024943440)
+
+`subscribe_geyser` and `SubscribeGeyser` open a Geyser gRPC subscription that connects again after a cut or a silence of 30 s, goes on from the last settled slot and says when updates may be missing (`UpdatesLost`). They pass the Geyser cases of `bench/cases`. [Python](package/python/README.md) · [Go](package/go/README.md)
 
 ## TypeScript SDK 4.6.0 - 2026-12-31
 

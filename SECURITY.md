@@ -11,8 +11,9 @@ exploitable detail.
 
 Include enough to reproduce the issue safely: package and version (crates.io
 `solana-stream-sdk`, npm `@validators-dao/solana-stream-sdk`,
-`@validators-dao/solana-shreds-client`, `@validators-dao/solana-entry-decoder`, or a
-sample client), runtime and operating system, the impact, and a minimal reproduction.
+`@validators-dao/solana-shreds-client`, `@validators-dao/solana-entry-decoder`, PyPI
+`solana-stream-sdk`, the Go module `package/go`, or a sample client), runtime and
+operating system, the impact, and a minimal reproduction.
 
 Redact API keys, `X_TOKEN` values, endpoint URLs that carry a key (`?api-key=…`),
 wallet files and key material from the report. Never send a real secret as proof.

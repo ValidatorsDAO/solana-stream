@@ -14,7 +14,7 @@ cd solana-stream/client/geyser-py
 
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install ../../package/python -r requirements.txt
+pip install -r requirements.txt
 
 cp .env.example .env               # Then set GEYSER_ENDPOINT in .env.
 python main.py
@@ -25,8 +25,6 @@ python main.py
 ```
 
 `Ctrl+C` stops it.
-
-`pip install ../../package/python` takes the SDK from this repository. It is not on PyPI yet.
 
 ## Make it yours
 

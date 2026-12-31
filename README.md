@@ -8,6 +8,8 @@ Build indexers, monitors, and event-driven applications with **Geyser gRPC**, **
 
 [![Rust crate](https://img.shields.io/crates/v/solana-stream-sdk?label=Rust%20crate)](https://crates.io/crates/solana-stream-sdk)
 [![TypeScript package](https://img.shields.io/npm/v/@validators-dao/solana-stream-sdk?label=TypeScript%20npm)](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk)
+[![Python package](https://img.shields.io/pypi/v/solana-stream-sdk?label=Python%20PyPI)](https://pypi.org/project/solana-stream-sdk/)
+[![Go module](https://pkg.go.dev/badge/github.com/ValidatorsDAO/solana-stream/package/go.svg)](https://pkg.go.dev/github.com/ValidatorsDAO/solana-stream/package/go)
 [![Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE.txt)
 
 [Choose a language](#choose-your-language) · [Choose a stream](#choose-your-stream) · [Quick start](#quick-start) · [Documentation](#documentation) · [Releases](#versions-and-compatibility)
@@ -49,7 +51,7 @@ git clone https://github.com/ValidatorsDAO/solana-stream.git
 cd solana-stream/client/geyser-py
 
 python3 -m venv .venv && source .venv/bin/activate
-pip install ../../package/python -r requirements.txt
+pip install -r requirements.txt
 
 cp .env.example .env
 # Set GEYSER_ENDPOINT; add X_TOKEN if your provider requires it.
@@ -140,8 +142,8 @@ This is a **listener**, not a data-source simulator; output requires incoming pa
 | [`solana-stream-sdk`](https://crates.io/crates/solana-stream-sdk/6.3.0) (Rust) | **6.3.0** | `ShredsQuicClient`, unified `ShredsFilter` builders across Shredstream gRPC and Shreds QUIC, automatic `zstd`/`gzip` gRPC decompression, and two-slab UDP FEC recovery on Agave 4.5.2 crates. [v6 migration](docs/migration-v6.md) · [UDP guide](docs/udp-shreds.md) |
 | [`@validators-dao/solana-stream-sdk`](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk) (TypeScript) | **4.6.0** | A `/shreds` entry without the Geyser client, which loads on Linux ARM64. From 4.5.0: `subscribeShredsQuic`, unified `shredsFilter` / `toShredsRequest`, `decodeTransaction`, zero-scratch `v1` instruction header decoding, and `zstd` Shreds gRPC decompression. [Changes](CHANGELOG.md#typescript-sdk-460---2026-12-31) |
 | [`@validators-dao/solana-shreds-client`](https://www.npmjs.com/package/@validators-dao/solana-shreds-client/v/2.4.0) (Node native) | **2.4.0** | `ShredsQuicNativeClient`, Shreds gRPC `zstd` decompression, binary/JSON entry streams, and batched Geyser updates. The TypeScript SDK 4.6.0 installs it. Includes native binaries for Linux and macOS on x64 and ARM64. |
-| [`solana-stream-sdk`](package/python/README.md) (Python) | Not published yet | 0.1.0 in this repository: Geyser gRPC with reconnect, replay, and a notice of missed updates. Install it from a clone. |
-| [`package/go`](package/go/README.md) (Go) | Not published yet | 0.1.0 in this repository: the same for Go. The starter in this repository uses it from the clone. |
+| [`solana-stream-sdk`](https://pypi.org/project/solana-stream-sdk/) (Python) | **0.1.0** | Geyser gRPC with reconnect, replay, and a notice of missed updates. [Guide](package/python/README.md) |
+| [`package/go`](https://pkg.go.dev/github.com/ValidatorsDAO/solana-stream/package/go) (Go) | **0.1.0** | The same for Go. [Guide](package/go/README.md) |
 
 The packages follow independent version lines. Check the package-registry badges above for newer releases. Rust SDK 6 requires Rust **1.99.1+**. TypeScript requires Node.js **22+**, Python **3.11+**, and Go **1.26+**.
 
