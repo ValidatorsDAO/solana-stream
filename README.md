@@ -2,7 +2,7 @@
 
 [![ERPC Solana Stream SDK. Your language. Built for speed. Solana streams in Rust, Go, TypeScript, and Python. The four language logos next to a metal and green crystal module engraved STREAM.](docs/assets/solana-stream-hero.png)][solana-stream-start]
 
-**Real-time Solana data for Python, Go, TypeScript, and Rust.**
+**Real-time Solana data for Rust, Go, TypeScript, and Python.**
 
 Build indexers, monitors, and event-driven applications with **Geyser gRPC**, **Shreds gRPC**, **Shreds QUIC**, or **UDP Shreds**. One open-source repository with SDKs, working clients, and protocol migration guides.
 
