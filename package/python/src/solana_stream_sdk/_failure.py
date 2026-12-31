@@ -81,16 +81,24 @@ class Retries:
         if self.limit is not None and self._failed >= self.limit:
             return None
         delay = min(FIRST_DELAY * 2 ** min(self._failed, 10), MAX_DELAY)
+        if end.moved:
+            # The server works, and its oldest slot is gone in a few seconds.
+            delay = FIRST_DELAY
         self._failed += 1
         return float(delay)
 
 
-def refused_position(error: GeyserError) -> tuple[bool, int | None]:
+def refused_position(end: Outcome) -> tuple[bool, int | None]:
     """Whether the server cannot start at the slot it was asked for, and the oldest one it has."""
-    match = _REFUSED_POSITION.search(error.message)
+    code, message = end.error.code, end.error.message
+    match = _REFUSED_POSITION.search(message)
     if match:
         oldest = match[1] or match[2]
         return True, int(oldest) if oldest else None
-    # LaserStream. Richat uses this code for a client that reads too slowly, too.
-    lost = error.code is StatusCode.DATA_LOSS and error.message not in ("lagged", "closed")
-    return lost, None
+    if message in ("lagged", "closed"):
+        # Richat, to a client that reads too slowly.
+        return False, None
+    # LaserStream has a code of its own for it. ERPC has words of its own, and like any refused
+    # position, they come before the first update.
+    out_of_range = code is StatusCode.OUT_OF_RANGE and not end.accepted
+    return code is StatusCode.DATA_LOSS or out_of_range, None

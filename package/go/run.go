@@ -29,7 +29,7 @@ func (s *GeyserStream) run(start uint64) error {
 		}
 
 		partial := tracker.disconnect()
-		if oldest, refused := refusedPosition(end.err); refused && from != 0 {
+		if oldest, refused := refusedPosition(end); refused && from != 0 {
 			tracker.lose(oldest, time.Now())
 			lost = &UpdatesLost{ReplayFromSlot: tracker.fromSlot()}
 			end.moved = true

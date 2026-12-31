@@ -22,6 +22,11 @@ from solana_stream_sdk._failure import Outcome, Retries, refused_position
             (True, None),
         ),
         ("INVALID_ARGUMENT", "blocks are not possible to replay", (True, None)),
+        (
+            "OUT_OF_RANGE",
+            "ERPC [ERPC_GRPC_REQUEST_FAILED]: The requested range cannot be served.",
+            (True, None),
+        ),
         ("DATA_LOSS", "", (True, None)),
         ("DATA_LOSS", "lagged", (False, None)),
         ("OUT_OF_RANGE", "lagged", (False, None)),
@@ -29,7 +34,11 @@ from solana_stream_sdk._failure import Outcome, Retries, refused_position
     ],
 )
 def test_the_words_of_each_server_for_a_slot_it_cannot_start_at(code, message, refused):
-    assert refused_position(GeyserError(StatusCode[code], message)) == refused
+    assert refused_position(Outcome(GeyserError(StatusCode[code], message))) == refused
+
+
+def test_out_of_range_after_an_update_is_about_something_else():
+    assert refused_position(ended(StatusCode.OUT_OF_RANGE, accepted=True)) == (False, None)
 
 
 def ended(code: StatusCode, **how: bool) -> Outcome:
@@ -61,6 +70,13 @@ def test_the_delay_grows_until_a_bank_is_whole():
     seconds = [0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4, 12.8, 25.6, 30, 30, 30]
     assert delays == [*map(pytest.approx, seconds), None]
     assert retries.next(dropped, True, 0) == 0.1
+
+
+def test_the_oldest_slot_of_the_server_does_not_wait():
+    retries = Retries()
+    for _ in range(12):
+        retries.next(ended(StatusCode.UNAVAILABLE), False, 0)
+    assert retries.next(ended(StatusCode.OUT_OF_RANGE, moved=True), False, 0) == 0.1
 
 
 def test_base58():

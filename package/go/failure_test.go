@@ -21,15 +21,23 @@ func TestTheWordsOfEachServerForASlotItCannotStartAt(t *testing.T) {
 		{codes.InvalidArgument, "failed to get replay position for slot 100", 0, true},
 		{codes.InvalidArgument, "replay `from_slot` available only for `processed` commitment", 0, true},
 		{codes.InvalidArgument, "blocks are not possible to replay", 0, true},
+		{codes.OutOfRange, "ERPC [ERPC_GRPC_REQUEST_FAILED]: The requested range cannot be served.", 0, true},
 		{codes.DataLoss, "", 0, true},
 		{codes.DataLoss, "lagged", 0, false},
 		{codes.OutOfRange, "lagged", 0, false},
 		{codes.Internal, "lagged to send an update", 0, false},
 	} {
-		oldest, refused := refusedPosition(status.Error(test.code, test.message))
+		oldest, refused := refusedPosition(outcome{err: status.Error(test.code, test.message)})
 		if oldest != test.oldest || refused != test.refused {
 			t.Errorf("%v %q: %d, %v", test.code, test.message, oldest, refused)
 		}
+	}
+}
+
+func TestOutOfRangeAfterAnUpdateIsAboutSomethingElse(t *testing.T) {
+	end := outcome{err: status.Error(codes.OutOfRange, ""), accepted: true}
+	if oldest, refused := refusedPosition(end); refused {
+		t.Error(oldest)
 	}
 }
 
@@ -80,6 +88,11 @@ func TestTheDelayGrowsUntilABankIsWhole(t *testing.T) {
 	}
 	if _, again := r.next(dropped, false, time.Now()); again {
 		t.Error("12 is the limit")
+	}
+	r.max = 0
+	moved := outcome{err: status.Error(codes.OutOfRange, ""), moved: true}
+	if delay, _ := r.next(moved, false, time.Now()); delay != firstDelay {
+		t.Errorf("%v, and the oldest slot of the server is gone by then", delay)
 	}
 	if delay, again := r.next(dropped, true, time.Now()); delay != firstDelay || !again {
 		t.Errorf("%v after progress", delay)
