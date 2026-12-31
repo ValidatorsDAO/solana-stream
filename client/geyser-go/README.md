@@ -22,7 +22,7 @@ go run .
 
 `Ctrl+C` stops it.
 
-Inside this repository, [`go.work`](../../go.work) takes the SDK from `package/go`. The SDK has no published version yet, so a copy of this folder outside the repository does not build until it has one.
+Inside this repository, [`go.work`](../../go.work) takes the SDK from `package/go`. A copy of this folder outside the repository uses the published version in `go.mod`.
 
 ## Make it yours
 
