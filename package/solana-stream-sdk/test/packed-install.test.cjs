@@ -84,9 +84,10 @@ test('the packed SDK loads in an empty project, and its macOS addons load on mac
   for (const entry of geyser ? ['', '/shreds'] : ['/shreds']) {
     const loaded = runModule(`
       import * as sdk from '@validators-dao/solana-stream-sdk${entry}'
-      console.log(JSON.stringify([typeof sdk.GeyserClient, typeof sdk.ShredsClient, sdk.decodeSolanaEntries(Buffer.alloc(8)).length]))
+      console.log(JSON.stringify([typeof sdk.GeyserClient, typeof sdk.ShredsClient, typeof sdk.classifyBlockMarker, sdk.decodeSolanaEntries(Buffer.alloc(8)).length]))
     `)
-    assert.deepEqual(loaded, [entry ? 'undefined' : 'function', 'function', 0])
+    const geyserClient = entry ? 'undefined' : 'function'
+    assert.deepEqual(loaded, [geyserClient, 'function', 'function', 0])
   }
 })
 

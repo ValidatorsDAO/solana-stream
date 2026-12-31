@@ -44,3 +44,6 @@ export type {
   ShredsQuicTxFormat,
   SubscribeShredsQuicOptions,
 } from './subscribe-shreds-quic'
+
+export { classifyBlockMarker } from './block-marker'
+export type { BlockMarkerKind } from './block-marker'

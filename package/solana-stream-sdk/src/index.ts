@@ -41,6 +41,3 @@ export {
 } from './geyser-client'
 
 export * from './shreds'
-
-export { classifyBlockMarker } from './block-marker'
-export type { BlockMarkerKind } from './block-marker'

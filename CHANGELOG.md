@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- TypeScript SDK: `@validators-dao/solana-stream-sdk/shreds` is new. It has the Shreds clients, the filters and the decoders without the Geyser client, so Shreds work on Linux ARM64 (glibc). There, importing the SDK failed, because `@triton-one/yellowstone-grpc` has no binary for that platform. The main import stays as it was.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
 - `shreds-ts` subscribes again when the stream ends, cannot be opened or falls silent, and logs why. It stopped receiving without a word before. It uses `subscribeShreds`, and its commented example of decoding uses `decodeEntries`.
 - `shreds-rs` subscribes again when the stream ends, fails, falls silent for 30 s or cannot be opened, and logs why. Before, it stopped receiving and kept running.
@@ -20,6 +19,11 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
+
+## TypeScript SDK 4.6.0
+
+- `@validators-dao/solana-stream-sdk/shreds` is new. It has the Shreds clients, the filters and the decoders without the Geyser client, so Shreds work on Linux ARM64 (glibc). There, importing the SDK failed, because `@triton-one/yellowstone-grpc` has no binary for that platform. The main entry exports what it did before.
+- `package.json` has an `exports` map. `dist/*` and `package.json` can still be imported.
 
 ## TypeScript SDK 4.5.0 - 2026-12-30
 
