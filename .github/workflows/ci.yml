@@ -312,6 +312,8 @@ jobs:
             | bash ../../scripts/check-udp-deps.sh
 
   # The server of bench/cases. The tests of the Python and Go packages play the cases with it.
+  # It stands on the Rust SDK, whose protobuf-src does not build on Windows. There, the packages
+  # run their other tests, which bring servers of their own.
   stream-cases:
     name: Stream case server (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -319,7 +321,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -330,9 +332,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stream-cases-${{ matrix.os }}
-          path: |
-            target/debug/stream-cases
-            target/debug/stream-cases.exe
+          path: target/debug/stream-cases
           if-no-files-found: error
 
   python:
@@ -361,12 +361,13 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.os != 'windows-latest'
         with:
           name: stream-cases-${{ matrix.os }}
           path: target/debug
       - name: Make the case server executable
-        shell: bash
-        run: chmod +x target/debug/stream-cases*
+        if: matrix.os != 'windows-latest'
+        run: chmod +x target/debug/stream-cases
       - name: Install the package and the starter
         run: pip install -e 'package/python[dev]' -r client/geyser-py/requirements.txt ${{ matrix.oldest }}
       - name: Lint and types
@@ -377,11 +378,11 @@ jobs:
           ruff check --config package/python/pyproject.toml bench
           ruff format --check --config package/python/pyproject.toml bench
           (cd package/python && mypy)
-      - name: Test, with the shared cases
+      - name: Test, with the shared cases where their server runs
         working-directory: package/python
         env:
           # With a path, a missing server is an error. Without one, the cases are skipped.
-          STREAM_CASES: ${{ github.workspace }}/target/debug/stream-cases
+          STREAM_CASES: ${{ matrix.os != 'windows-latest' && format('{0}/target/debug/stream-cases', github.workspace) || '' }}
         run: python -m pytest
       - run: python -m pytest
         working-directory: client/geyser-py
@@ -416,7 +417,7 @@ jobs:
       run:
         shell: bash
     env:
-      STREAM_CASES: ${{ github.workspace }}/target/debug/stream-cases
+      STREAM_CASES: ${{ matrix.os != 'windows-latest' && format('{0}/target/debug/stream-cases', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -426,16 +427,17 @@ jobs:
           go-version: '1.26'
           cache-dependency-path: '**/go.sum'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.os != 'windows-latest'
         with:
           name: stream-cases-${{ matrix.os }}
           path: target/debug
       - name: Make the case server executable
-        shell: bash
-        run: chmod +x target/debug/stream-cases*
+        if: matrix.os != 'windows-latest'
+        run: chmod +x target/debug/stream-cases
       - name: Format
         if: matrix.os == 'ubuntu-latest'
         run: test -z "$(gofmt -l package/go client/geyser-go | tee /dev/stderr)"
-      - name: Test, with the shared cases
+      - name: Test, with the shared cases where their server runs
         working-directory: package/go
         run: |
           go vet ./...
