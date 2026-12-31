@@ -4,8 +4,8 @@ The same streams, in the language you already use. You do not have to learn Rust
 
 | | Geyser gRPC | Shreds gRPC | Shreds QUIC | UDP Shreds | Install |
 | --- | :---: | :---: | :---: | :---: | --- |
-| [Python](#python) | ✓ | | | | From this repository, [PyPI](https://pypi.org/) follows |
-| [Go](#go) | ✓ | | | | From this repository, a version tag follows |
+| [Python](#python) | ✓ | | | | `pip install solana-stream-sdk` |
+| [Go](#go) | ✓ | | | | `go get github.com/ValidatorsDAO/solana-stream/package/go` |
 | [TypeScript](#typescript) | ✓ | ✓ | ✓ | | `pnpm add @validators-dao/solana-stream-sdk` |
 | [Rust](#rust) | ✓ | ✓ | ✓ | ✓ | `cargo add solana-stream-sdk` |
 
