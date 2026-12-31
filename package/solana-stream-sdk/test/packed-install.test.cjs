@@ -79,11 +79,15 @@ test('the packed SDK loads in an empty project, and its macOS addons load on mac
     assert.equal(offset % 8, 0, `macOS 27 cannot load ${addon}`)
   }
 
-  const loaded = runModule(`
-    import { GeyserClient, ShredsClient, decodeSolanaEntries } from '@validators-dao/solana-stream-sdk'
-    console.log(JSON.stringify([typeof GeyserClient, typeof ShredsClient, decodeSolanaEntries(Buffer.alloc(8)).length]))
-  `)
-  assert.deepEqual(loaded, ['function', 'function', 0])
+  // @triton-one/yellowstone-grpc has no binary for Linux ARM64, so only /shreds loads there.
+  const geyser = !(process.platform === 'linux' && process.arch === 'arm64')
+  for (const entry of geyser ? ['', '/shreds'] : ['/shreds']) {
+    const loaded = runModule(`
+      import * as sdk from '@validators-dao/solana-stream-sdk${entry}'
+      console.log(JSON.stringify([typeof sdk.GeyserClient, typeof sdk.ShredsClient, sdk.decodeSolanaEntries(Buffer.alloc(8)).length]))
+    `)
+    assert.deepEqual(loaded, [entry ? 'undefined' : 'function', 'function', 0])
+  }
 })
 
 /** An entry with a legacy, a v0 and two v1 transactions, and the parts it is made of. */
@@ -138,7 +142,7 @@ test('decodeEntries gives every message version the same shape, with indexes tha
     `
     import assert from 'node:assert/strict'
     import { readFileSync } from 'node:fs'
-    import { decodeEntries } from '@validators-dao/solana-stream-sdk'
+    import { decodeEntries } from '@validators-dao/solana-stream-sdk/shreds'
     const bytes = readFileSync(0)
     // A view of another kind has fewer elements than bytes. A zero makes the bytes even.
     const words = new Uint8Array([...bytes, 0]).buffer
@@ -242,7 +246,7 @@ test('subscribeShreds delivers entries, tells why a stream ended, reconnects and
   // The server ends each stream after one update. The process ends only if close() works.
   const events = runModule(`
     import http2 from 'node:http2'
-    import { subscribeShreds } from '@validators-dao/solana-stream-sdk'
+    import { subscribeShreds } from '@validators-dao/solana-stream-sdk/shreds'
     const server = http2.createServer().listen(0, '127.0.0.1', () => {
       const updates = []
       const statuses = []

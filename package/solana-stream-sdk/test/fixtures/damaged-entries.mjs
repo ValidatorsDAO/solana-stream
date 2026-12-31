@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import {
   decodeEntries,
   decodeSolanaEntries,
-} from '@validators-dao/solana-stream-sdk'
+} from '@validators-dao/solana-stream-sdk/shreds'
 
 /** The native output has the encoded length of a compact array, 1 to 3 bytes, in front. */
 const items = (list) =>

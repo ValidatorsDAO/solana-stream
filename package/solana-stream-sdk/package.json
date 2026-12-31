@@ -5,6 +5,18 @@
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./shreds": {
+      "types": "./dist/shreds.d.ts",
+      "default": "./dist/shreds.js"
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
   "type": "module",
   "engines": {
     "pnpm": ">=10",

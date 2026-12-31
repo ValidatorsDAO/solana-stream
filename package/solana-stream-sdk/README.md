@@ -122,6 +122,16 @@ pnpm add @validators-dao/solana-stream-sdk
 
 In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.5.0`. Without a version, pnpm 11 and 12 take the newest that is more than 24 hours old.
 
+### Shreds only, and Linux ARM64
+
+`@validators-dao/solana-stream-sdk/shreds` has the Shreds clients, the filters and the decoders, and does not load the Geyser client:
+
+```typescript
+import { decodeEntries, subscribeShreds } from '@validators-dao/solana-stream-sdk/shreds'
+```
+
+On Linux ARM64 (glibc), import from this path. `@triton-one/yellowstone-grpc`, which the Geyser client needs, has no binary for that platform ([upstream](https://github.com/rpcpool/yellowstone-grpc/issues/943)), so importing `@validators-dao/solana-stream-sdk` fails there.
+
 ## Usage
 
 ### Geyser Client (TypeScript)
