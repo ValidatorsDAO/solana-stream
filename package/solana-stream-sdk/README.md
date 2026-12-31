@@ -32,6 +32,10 @@ Solana Stream SDK by Validators DAO - A TypeScript SDK for streaming Solana bloc
   <img src="https://storage.slv.dev/PoweredBySolana.svg" alt="Powered By Solana" width="200px" height="95px">
 </a>
 
+## What's New in v4.6.0
+
+- `@validators-dao/solana-stream-sdk/shreds` is a second entry with the Shreds clients, the filters and the decoders, without the Geyser client. Use it on Linux ARM64, where the main entry does not load ([below](#shreds-only-and-linux-arm64)).
+
 ## What's New in v4.5.0
 
 - `subscribeShredsQuic` streams server-filtered Solana transactions over **ERPC Shreds QUIC** (`erpc-shreds-quic-v1`, TLS 1.3 over UDP port 443) with `0 ms` Head-of-Line blocking (`1 tx = 1 QUIC Datagram`, spilling oversized transactions automatically to unidirectional QUIC streams), backed by `ShredsQuicNativeClient` in `@validators-dao/solana-shreds-client` `2.4.0`.
@@ -120,7 +124,17 @@ Or with pnpm:
 pnpm add @validators-dao/solana-stream-sdk
 ```
 
-In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.5.0`. Without a version, pnpm 11 and 12 take the newest that is more than 24 hours old.
+In the first 24 hours of a version, name it, for example `pnpm add @validators-dao/solana-stream-sdk@4.6.0`. Without a version, pnpm 11 and 12 take the newest that is more than 24 hours old.
+
+### Shreds only, and Linux ARM64
+
+From 4.6.0, `@validators-dao/solana-stream-sdk/shreds` has the Shreds clients, the filters and the decoders, and does not load the Geyser client:
+
+```typescript
+import { decodeEntries, subscribeShreds } from '@validators-dao/solana-stream-sdk/shreds'
+```
+
+On Linux ARM64 (glibc), import from this path. `@triton-one/yellowstone-grpc`, which the Geyser client needs, has no binary for that platform ([upstream](https://github.com/rpcpool/yellowstone-grpc/issues/943)), so importing `@validators-dao/solana-stream-sdk` fails there.
 
 ## Usage
 

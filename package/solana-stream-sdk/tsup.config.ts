@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup'
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/geyser-client.ts'],
+  entry: ['src/index.ts', 'src/shreds.ts', 'src/geyser-client.ts'],
   format: ['esm'],
   dts: true,
   sourcemap: true,

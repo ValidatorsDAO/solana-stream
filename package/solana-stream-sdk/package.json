@@ -1,10 +1,24 @@
 {
   "name": "@validators-dao/solana-stream-sdk",
   "description": "Solana Stream SDK by Validators DAO",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./shreds": {
+      "types": "./dist/shreds.d.ts",
+      "default": "./dist/shreds.js"
+    },
+    "./dist/index": "./dist/index.js",
+    "./dist/geyser-client": "./dist/geyser-client.js",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
   "type": "module",
   "engines": {
     "pnpm": ">=10",
