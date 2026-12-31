@@ -22,8 +22,9 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
 ]
-# The generated code needs protobuf 6.31.1 or later, and protobuf promises that 7 runs it too.
-dependencies = ["grpcio>=1.66.2,<2", "protobuf>=6.31.1,<8"]
+# Before 1.67.1, grpcio often hangs on Linux when the program ends. The generated code needs
+# protobuf 6.31.1 or later, and protobuf promises that 7 runs it too.
+dependencies = ["grpcio>=1.67.1,<2", "protobuf>=6.31.1,<8"]
 
 [project.optional-dependencies]
 dev = [

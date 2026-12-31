@@ -104,7 +104,7 @@ For the lowest delay and the most control. Rust has every stream, and it is the 
 
 ## Which one is fast enough?
 
-Any of them, if your filters choose what you need. The network between you and the server usually takes longer than the SDK. If you take everything that happens on the chain, look at [the measurements](performance.md#python-and-go) first: a Python stream does all its work on one processor core, and Go took more than ten times as many updates there.
+Any of them, if your filters choose what you need. The network between you and the server usually takes longer than the SDK. If you take everything that happens on the chain, look at [the measurements](performance.md#python-and-go) first: a Python stream does all its work on one processor core, and Go took about ten times as many updates there.
 
 ## Another language
 

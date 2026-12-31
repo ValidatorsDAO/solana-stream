@@ -87,6 +87,6 @@ The stream ends with a `GeyserError` when the server refuses the request, becaus
 
 - Geyser gRPC only. Shreds are in the [Rust and TypeScript SDKs](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/languages.md) for now.
 - It uses `grpcio`, and one stream uses one processor core. That is plenty for the transactions of a few programs. For everything that happens on the chain, look at [the measurements](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/performance.md#python-and-go) first, and consider Go or Rust.
-- `grpcio` 1.66.2 or later and `protobuf` 6.31.1 or later, up to 7.
+- `grpcio` 1.67.1 or later and `protobuf` 6.31.1 or later, up to 7.
 
 [Changelog](https://github.com/ValidatorsDAO/solana-stream/blob/main/CHANGELOG.md) · [Issues](https://github.com/ValidatorsDAO/solana-stream/issues) · Apache-2.0

@@ -125,17 +125,18 @@ What the Python SDK 0.1.0 takes from a server on the same machine, next to `grpc
 
 | Median of 5 rounds (lowest to highest) | `grpcio` | `grpcio`, same messages | Python SDK |
 | --- | ---: | ---: | ---: |
-| Transactions a second, as fast as the client takes them | 26,415 (24,659–27,344) | 14,080 (12,956–14,398) | 12,727 (11,706–13,453) |
-| CPU time of the process for each of them | 25.0 µs | 47.4 µs | 54.2 µs |
-| At 1,000 a second: from the server to the handler, mean | 1.06 ms (0.40–2.52) | 2.07 ms (1.02–15.60) | 2.02 ms (1.61–3.85) |
+| Transactions a second, as fast as the client takes them | 23,622 (22,925–24,086) | 12,793 (12,086–13,723) | 12,945 (12,100–13,487) |
+| CPU time of the process for each of them | 43.5 µs | 79.7 µs | 85.1 µs |
+| At 3,000 a second: from the server to the handler, mean | 0.19 ms (0.18–0.19) | 0.19 ms (0.19–0.21) | 0.23 ms (0.22–0.23) |
+| At 300 a second, mean | 0.29 ms (0.27–0.30) | 0.27 ms (0.27–0.29) | 0.32 ms (0.31–0.33) |
 
-The SDK asks for slots and block metas too, because they tell it where to go on after a cut. The test server has only three transactions in a slot, so these double the messages here, and the middle column receives them as well. A mainnet slot has hundreds of transactions, and there they hardly count. With the same messages, the SDK took 14% more CPU time than `grpcio` alone.
+The SDK asks for slots and block metas too, because they tell it where to go on after a cut. The test server has only three transactions in a slot, so these double the messages here, and the middle column receives them as well. A mainnet slot has hundreds of transactions, and there they hardly count. With the same messages, the SDK took 5 to 14% more CPU time than `grpcio` alone.
 
-The Go SDK took 215,015 to 223,512 transactions a second in four rounds and 197,475 in one, with the same extra messages. That includes the reconnect layer. There is no Go client without it to compare with.
+The Go SDK took 125,240 to 132,409 transactions a second in five rounds, with the same extra messages. That is with the reconnect layer. There is no Go client without it to compare with.
 
-Read this as an order of magnitude: Apple M2 Max, macOS 27.2, Python 3.13.4 with `grpcio` 1.86.1 and `protobuf` 7.37.1, Go 1.26.6. The clients ran in turn, and the machine did other work (load 9 to 15 on 12 cores). The transactions are from a mainnet block but have no status and no logs, so real ones are larger and take longer. The handler reads the slot and the index, checks that none is missing, and does nothing else. A Python stream does all its work on one processor core, your handler included.
+All of them ran in turn on [one GitHub runner](https://github.com/ValidatorsDAO/solana-stream/actions/runs/52996969478): four cores of an AMD EPYC 9V74, Python 3.14.10 with `grpcio` 1.86.1 and `protobuf` 7.37.1, Go 1.26. The transactions are from a mainnet block but have no status and no logs, so real ones are larger and take longer. The handler reads the slot and the index, checks that none is missing, and does nothing else. A Python stream does all its work on one processor core, your handler included. An update from a remote server has the network on top.
 
-Run it with `python bench/geyser.py [updates a second] [rounds]`, and in `package/go` with `go test -run '^$' -bench Updates -benchtime 2s -count 5`. The [Geyser client comparison](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/geyser-bench.yml) workflow does both on a GitHub runner.
+Run it with `python bench/geyser.py [updates a second] [rounds]`, and in `package/go` with `go test -run '^$' -bench Updates -benchtime 3s -count 5`. The [Geyser client comparison](https://github.com/ValidatorsDAO/solana-stream/actions/workflows/geyser-bench.yml) workflow does both.
 
 ### Geyser handler queue
 

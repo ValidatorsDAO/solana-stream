@@ -98,7 +98,10 @@ def play(server: str, command: list[str], file: Path) -> str | None:
             if missed != result["missed"]:
                 return f"updates may be missing: {missed}, and it should be {result['missed']}"
             starter.send_signal(signal.SIGINT)
-            starter.communicate(timeout=10)
+            try:
+                starter.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                return "it still runs 10 seconds after Ctrl+C"
             return None if starter.returncode == 0 else f"exit status {starter.returncode}"
         finally:
             timer.cancel()

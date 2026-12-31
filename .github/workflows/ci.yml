@@ -347,7 +347,7 @@ jobs:
         python: ['3.11', '3.12', '3.13', '3.14']
         oldest: ['']
         include:
-          - { os: ubuntu-latest, python: '3.11', oldest: 'grpcio==1.66.2 protobuf==6.31.1' }
+          - { os: ubuntu-latest, python: '3.11', oldest: 'grpcio==1.67.1 protobuf==6.31.1' }
           - { os: macos-latest, python: '3.14' }
           - { os: windows-latest, python: '3.14' }
     defaults:
@@ -448,9 +448,14 @@ jobs:
         env:
           CGO_ENABLED: '0'
           GOWORK: 'off'
-        run: |
-          go mod tidy -diff
-          go build ./...
+        run: go build ./...
+      # Not on Windows, where Git checks go.sum out with other line ends.
+      - name: go.mod and go.sum are tidy
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: package/go
+        env:
+          GOWORK: 'off'
+        run: go mod tidy -diff
       - name: Test and build the starter
         working-directory: client/geyser-go
         run: |
