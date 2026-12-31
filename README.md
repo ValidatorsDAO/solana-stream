@@ -181,6 +181,7 @@ project. The Python logo is a trademark of the Python Software Foundation. The
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The
 TypeScript logo belongs to Microsoft. The Rust logo is owned by the
 [Rust Foundation](https://rustfoundation.org/policy/rust-trademark-policy/) and
-distributed under CC BY.
+distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
+the white fill and outline are added here.
 
 [solana-stream-start]: #quick-start
