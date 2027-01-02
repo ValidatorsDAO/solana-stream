@@ -256,5 +256,9 @@ mod tests {
         assert_eq!(decoded.format, ShredsQuicTxFormat::Legacy);
         assert!(!decoded.is_vote);
         assert_eq!(decoded.first_signature(), Some([0xaa; 64]));
+        assert_eq!(
+            decoded.signature_bs58().as_deref(),
+            Some("4QuYxZ8wHiUWSRDBNgYuzbk6Bvj6nsHECYn7r4ZSc7mLsDz7v2QQV29y11SmWN5XzSBnAnw7mofZyg9ehu37kuXw")
+        );
     }
 }
