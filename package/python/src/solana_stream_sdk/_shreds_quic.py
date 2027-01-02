@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import socket
 import struct
+import warnings
 from collections import defaultdict
 from collections.abc import Callable, Coroutine
 from functools import partial
@@ -27,6 +28,12 @@ except ImportError as error:
 from ._shreds import ShredsStream, ShredsTransaction
 from .events import StreamError
 from .proto import shredstream_pb2 as pb
+
+# One of the root certificates that aioquic reads has the serial number 0. An application can do
+# nothing about that, and would get this warning at every start.
+warnings.filterwarnings(
+    "ignore", message="Parsed a serial number which wasn't positive", module=r"aioquic\.tls"
+)
 
 PROTOCOL = "erpc-shreds-quic-v1"
 CONNECT_SECONDS = 5.0
