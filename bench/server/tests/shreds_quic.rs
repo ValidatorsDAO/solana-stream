@@ -6,8 +6,8 @@ use solana_stream_sdk::shredstream::{
     quic_wire::{ShredsQuicDelivery, ShredsQuicError},
     ShredsFilter, ShredsQuicClient,
 };
-use stream_cases::{case::Case, play, CERTIFICATE};
-use tokio::{net::TcpListener, runtime::Runtime, time::timeout};
+use stream_cases::{case::Case, listen, play, CERTIFICATE};
+use tokio::{runtime::Runtime, time::timeout};
 
 /// The local server answers at once, so this much silence is an end of the stream.
 const SILENCE: Duration = Duration::from_millis(500);
@@ -28,7 +28,7 @@ fn every_transaction_arrives_over_quic() {
         ] {
             let path = format!("{}/../cases/{name}.json", env!("CARGO_MANIFEST_DIR"));
             let case = Case::read(path);
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let listener = listen("127.0.0.1:0").await.unwrap();
             let endpoint = format!("quic://{}", listener.local_addr().unwrap());
             tokio::spawn(play(case.clone(), listener));
             for stream in &case.streams {

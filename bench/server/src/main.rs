@@ -4,8 +4,7 @@
 //! has to trust, and one for each subscription.
 
 use serde_json::json;
-use stream_cases::{case::Case, play, report, CERTIFICATE};
-use tokio::net::TcpListener;
+use stream_cases::{case::Case, listen, play, report, CERTIFICATE};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -15,7 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .ok_or("usage: stream-cases <case.json> [address]")?;
     let address = args.next().unwrap_or_else(|| "127.0.0.1:0".to_owned());
     let case = Case::read(path);
-    let listener = TcpListener::bind(address).await?;
+    let listener = listen(&address).await?;
     report(&json!({
         "listening": listener.local_addr()?.to_string(),
         "certificate": CERTIFICATE.pem(),

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "solana-stream-sdk"
-version = "0.2.0"
+version = "0.2.1"
 description = "Real-time Solana data for asyncio: transactions, accounts, slots and blocks over Geyser gRPC, and Shreds over QUIC and gRPC"
 readme = "README.md"
 requires-python = ">=3.11"

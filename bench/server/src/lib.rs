@@ -5,6 +5,7 @@
 use std::{
     error::Error,
     io::Write,
+    net::UdpSocket,
     pin::Pin,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -43,6 +44,16 @@ type Updates<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 struct Player {
     case: Arc<Case>,
     subscriptions: Arc<AtomicUsize>,
+}
+
+/// Takes a port for [`play`]. With port 0 it is one whose number is free for UDP too.
+pub async fn listen(address: &str) -> std::io::Result<TcpListener> {
+    loop {
+        let listener = TcpListener::bind(address).await?;
+        if !address.ends_with(":0") || UdpSocket::bind(listener.local_addr()?).is_ok() {
+            return Ok(listener);
+        }
+    }
 }
 
 /// Plays `case` to every client of `listener`, until the process ends. A Shreds case is there over
