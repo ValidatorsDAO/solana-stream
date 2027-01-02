@@ -17,6 +17,7 @@
 - The two native npm packages are built from a `Cargo.lock` in the repository, with `--locked`, and `cargo deny` checks it. Each build used to choose the newest versions that fit, which nothing had checked: 101 versions in the lockfile of the Shreds client 2.2.0 are not in the one of the workspace. It is 13 now.
 - The npm part of the Release workflow builds, tests and packs in a job without a publishing identity. A second job publishes that tarball after the `release` environment's approval. Its dry run no longer waits for the approval.
 - Updated `serde_json` to 1.0.157 in the workspace lockfile (RUSTSEC-2026-0649, -0650 and -0659), and five crates whose locked versions were yanked.
+- The code of the Rust and TypeScript starters in `temp-release/` is now a copy of `client/`, and CI compares them. `geyser-rs` no longer declares six crates that its source does not use.
 - The Geyser TypeScript starter serializes asynchronous handlers and bounds outstanding work. [Benchmarks](docs/performance.md).
 - The maintained trade starter can restore positions using an operator-supplied paginated discovery adapter with finalized point reads. Configure it before moving to an RPC backend that removes the v4 account scans. [Position restore](temp-release/trade-app/README.md#position-restore).
 - Updated npm dependency resolutions and the standalone trade starter's security floors.

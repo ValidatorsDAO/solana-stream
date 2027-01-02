@@ -11,8 +11,8 @@ use solana_stream_sdk::yellowstone_grpc_proto::geyser::{
 };
 use solana_stream_sdk::{GeyserBankRef, GEYSER_RECONNECT_FILTER_KEY};
 use std::sync::Arc;
-use tokio::sync::mpsc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 use tonic::{Status, Streaming};
 
 #[tokio::test]

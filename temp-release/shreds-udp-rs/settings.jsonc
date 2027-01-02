@@ -1,5 +1,5 @@
 {
-  // Non-secret defaults for shreds-udp-rs-temp-release.
+  // Non-secret defaults for this receiver.
   // Secrets like RPC endpoints should be set via env (e.g. SOLANA_RPC_ENDPOINT).
 
   // Listener

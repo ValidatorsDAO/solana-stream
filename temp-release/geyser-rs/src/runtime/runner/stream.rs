@@ -1,8 +1,8 @@
 //! Single-session Geyser stream loop, event delivery, and status extraction.
 
 use super::{Progress, StreamEvent, Timing, GET_SLOT_TIMEOUT, MAX_UPDATE_BYTES};
-use anyhow::Context;
 use crate::runtime::resume::ResumePoint;
+use anyhow::Context;
 use futures::{SinkExt, StreamExt};
 use log::{info, warn};
 use solana_stream_sdk::yellowstone_grpc_proto::geyser::SubscribeRequestPing;

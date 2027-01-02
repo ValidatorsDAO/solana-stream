@@ -1,10 +1,10 @@
 //! Runner tests covering `RESOURCE_EXHAUSTED` and resume-position loss.
 
+use super::run_with_timing;
 use super::tests_mock::{
     account, describe, dropped, ping, refuse, reject_with_resource_exhausted, run_until, serve,
     timing, update, UpdateStream, SERVER_MESSAGE,
 };
-use super::run_with_timing;
 use futures::stream;
 use futures::StreamExt;
 use solana_stream_sdk::yellowstone_grpc_proto::geyser::subscribe_update::UpdateOneof;

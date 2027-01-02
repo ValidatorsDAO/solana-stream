@@ -19,6 +19,7 @@ pnpm install --frozen-lockfile && pnpm audit
 node scripts/check-erpc-endpoints.mjs
 bash scripts/check-oss-hygiene.sh
 bash scripts/check-file-length.sh
+bash scripts/sync-starters.sh --check
 bash scripts/tests/check-oss-hygiene.test.sh
 bash scripts/run-gitleaks.sh git --redact --config .gitleaks.toml --log-opts=--all .
 ```
@@ -67,3 +68,6 @@ Change its lists together with `scripts/tests/check-udp-deps.test.sh`.
 
 `slv bot init` copies `temp-release/<template>/` from `main`, and those templates depend
 on the published packages. A change to them reaches users as soon as it merges.
+
+Except `trade-app`, their code is a copy of `client/`. Change it there, then run
+`bash scripts/sync-starters.sh`. The manifests and READMEs are not copied.

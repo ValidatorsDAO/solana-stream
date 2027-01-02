@@ -16,10 +16,6 @@ path = "src/main.rs"
 chrono = { workspace = true }
 dotenvy = { workspace = true }
 env_logger = { workspace = true }
-futures = { workspace = true }
 log = { workspace = true }
-solana-entry = { workspace = true }
-solana-rpc-client = { workspace = true }
-solana-transaction = { workspace = true }
 solana-stream-sdk = { workspace = true, features = ["udp"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal"] }
