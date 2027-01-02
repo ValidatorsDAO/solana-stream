@@ -43,5 +43,5 @@ function encode(data: Uint8Array | number[]): string {
   return ALPHABET[0].repeat(zeros) + text.slice(start)
 }
 
-/** The package `bs58` with a faster `encode`. An address or a signature gives the same text. */
+/** The package `bs58` with a faster `encode`, which gives the same text. */
 export const bs58: typeof library = { ...library, encode }
