@@ -12,6 +12,7 @@ use solana_rpc_client::nonblocking::rpc_client::RpcClient;
 use solana_rpc_client_api::config::RpcSendTransactionConfig;
 use solana_sdk::signer::{keypair::Keypair, Signer};
 use solana_sdk::transaction::Transaction;
+use solana_stream_sdk::redact::redact_urls;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -202,7 +203,7 @@ match send_rpc_client.send_transaction_with_config(&tx, sell_cfg).await {
         }
     }
     Err(e) => {
-        let err_msg = format!("Sell tx send failed for position {}: {:?}", id, e);
+        let err_msg = redact_urls(&format!("Sell tx send failed for position {}: {:?}", id, e));
         error!("{}", err_msg);
         let webhook_url_sell = {
             let mut s = state.write().await;

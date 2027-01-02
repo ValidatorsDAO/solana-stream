@@ -73,8 +73,6 @@ Two additional lockfile warnings warrant keeping their dependency paths visible:
   workspace and those of the two native npm packages, which are built with `--locked`. The
   native packages have rules without exceptions (`package/deny.toml`). `deny.toml` lists each accepted
   advisory with its reason.
-- The SDK, the sample clients in `client/` and the TypeScript templates in
-  `temp-release/` keep credentials out of logs: endpoints and RPC errors are logged
-  without the credentials, path or query of their URLs (`solana_stream_sdk::redact`,
-  `src/utils/redact.ts`). The Rust templates in `temp-release/` get this when they move
-  to SDK 4.0.
+- The SDK, the sample clients in `client/` and the templates in `temp-release/` keep
+  credentials out of logs: endpoints and RPC errors are logged without the credentials,
+  path or query of their URLs (`solana_stream_sdk::redact`, `src/utils/redact.ts`).

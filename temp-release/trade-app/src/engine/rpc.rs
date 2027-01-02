@@ -8,6 +8,7 @@ use solana_commitment_config::CommitmentConfig;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
 use solana_sdk::pubkey::Pubkey;
 use solana_signature::Signature;
+use solana_stream_sdk::redact::redact_urls;
 use solana_transaction_status::UiTransactionEncoding;
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::RwLock, time::sleep};
@@ -129,6 +130,8 @@ pub(super) async fn push_error_log_with_webhook(
     amount_lamports: u64,
     error_msg: String,
 ) {
+    // It goes to the API and to Discord, too.
+    let error_msg = redact_urls(&error_msg);
     error!("{}", error_msg);
     let log = TradeLog {
         id: Uuid::new_v4().to_string(),
