@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Base58` of the Go SDK and `base58` of the Python SDK are faster and return the same text. On a Ryzen 9 5950X, a signature takes 0.35 µs instead of 4.6 µs in Go 1.26, and 4.7 µs instead of 8.7 µs in Python 3.14.
 - The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.
 - [Languages](docs/languages.md) and [Geyser basics](docs/geyser-basics.md) are new. They are for developers who know Python, Go or TypeScript and are new to Solana.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
