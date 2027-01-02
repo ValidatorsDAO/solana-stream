@@ -9,7 +9,7 @@ import sys
 
 from solana_stream_sdk import (
     Disconnected,
-    GeyserError,
+    StreamError,
     SubscribeUpdate,
     UpdatesLost,
     base58,
@@ -70,7 +70,7 @@ def main() -> None:
         asyncio.run(run())
     except KeyboardInterrupt:
         pass
-    except (GeyserError, ValueError) as error:
+    except (StreamError, ValueError) as error:
         # Connecting again would not help: the settings are wrong, or the server refuses.
         sys.exit(f"error: {error}")
 

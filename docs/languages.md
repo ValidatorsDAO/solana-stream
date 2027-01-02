@@ -4,18 +4,18 @@ The same streams, in the language you already use. You do not have to learn Rust
 
 | | Geyser gRPC | Shreds gRPC | Shreds QUIC | UDP Shreds | Install |
 | --- | :---: | :---: | :---: | :---: | --- |
-| [Python](#python) | ✓ | | | | `pip install solana-stream-sdk` |
-| [Go](#go) | ✓ | | | | `go get github.com/ValidatorsDAO/solana-stream/package/go` |
+| [Python](#python) | ✓ | ✓ | ✓ | | `pip install "solana-stream-sdk[quic]"` |
+| [Go](#go) | ✓ | ✓ | ✓ | | `go get github.com/ValidatorsDAO/solana-stream/package/go` |
 | [TypeScript](#typescript) | ✓ | ✓ | ✓ | | `pnpm add @validators-dao/solana-stream-sdk` |
 | [Rust](#rust) | ✓ | ✓ | ✓ | ✓ | `cargo add solana-stream-sdk` |
 
 New to Solana? Read [Geyser basics](geyser-basics.md) first, and start with Geyser gRPC. It has everything that a transaction did, already decoded. Shreds are earlier and rawer.
 
-Each Geyser starter connects again after a cut, goes on where the stream stopped, and says when updates may be missing. In Python and Go, the SDK itself does that, and your program only reads events. Both are tested against the [stream cases](../bench/cases/README.md) of this repository, the same files as Rust and TypeScript.
+Each Geyser starter connects again after a cut, goes on where the stream stopped, and says when updates may be missing. In Python and Go, the SDK itself does that, and your program only reads events. Shreds work the same way there, but a server cannot send lost ones again. Both are tested against the [stream cases](../bench/cases/README.md) of this repository, the same files as Rust and TypeScript.
 
 ## Python
 
-For services, data pipelines, notebooks and bots with `asyncio`. Everything is typed, and `pip` installs it without a compiler.
+For services, data pipelines, notebooks and bots with `asyncio`. Everything is typed, and `pip` installs it without a compiler. Without Shreds QUIC, `pip install solana-stream-sdk` is enough.
 
 ```python
 import asyncio
@@ -40,7 +40,9 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-[Starter](../client/geyser-py/README.md) · [SDK](../package/python/README.md)
+Shreds are as short: `subscribe_shreds("quic://your-endpoint", shreds_for([address]))`.
+
+[Geyser starter](../client/geyser-py/README.md) · [Shreds starter](../client/shreds-py/README.md) · [SDK](../package/python/README.md)
 
 ## Go
 
@@ -88,7 +90,9 @@ func main() {
 }
 ```
 
-[Starter](../client/geyser-go/README.md) · [SDK](../package/go/README.md)
+Shreds are as short: `SubscribeShreds(ctx, ShredsConfig{Endpoint: "quic://your-endpoint"}, ShredsFor(address))`.
+
+[Geyser starter](../client/geyser-go/README.md) · [Shreds starter](../client/shreds-go/README.md) · [SDK](../package/go/README.md)
 
 ## TypeScript
 

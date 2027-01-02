@@ -1,12 +1,14 @@
-"""Runs a Geyser starter, in any language, against the cases of this folder.
+"""Runs a starter, in any language, against the cases of this folder.
 
     cargo build -p stream-cases
     python bench/cases/starter.py client/geyser-go/geyser-go
     python bench/cases/starter.py python client/geyser-py/main.py
+    python bench/cases/starter.py --shreds client/shreds-go/shreds-go
+    python bench/cases/starter.py --shreds python client/shreds-py/main.py
 
-It starts the command with GEYSER_ENDPOINT set and reads what it prints. The starter has to print
-the signature of each transaction, once, and "updates may be missing" when that is so. The cases
-run at the same time. The one with the silence takes half a minute.
+It starts the command with GEYSER_ENDPOINT and SHREDS_ENDPOINT set and reads what it prints. The
+starter has to print the signature of each transaction, once, and a line with "may be missing" when
+that is so. The cases run at the same time. The one with the silence takes half a minute.
 """
 
 import json
@@ -60,17 +62,23 @@ def running(command: list, **options) -> Iterator[subprocess.Popen]:
 
 def address(cases: subprocess.Popen) -> dict[str, str]:
     endpoint = "http://" + json.loads(cases.stdout.readline())["listening"]
-    return {**os.environ, "GEYSER_ENDPOINT": endpoint, "X_TOKEN": ""}
+    return {
+        **os.environ,
+        "GEYSER_ENDPOINT": endpoint,
+        "SHREDS_ENDPOINT": endpoint,
+        "X_TOKEN": "",
+    }
 
 
 def play(server: str, command: list[str], file: Path) -> str | None:
     """What is wrong, or None."""
-    result = json.loads(file.read_text())["result"]
+    case = json.loads(file.read_text())
+    result = case["result"]
     wanted = {
         (slot, index)
         for first, last in result["slots"]
         for slot in range(first, last + 1)
-        for index in range(3)
+        for index in range(3 if case["service"] == "geyser" else 1)
     }
     seen: set[tuple[int, int]] = set()
     missed = False
@@ -85,7 +93,7 @@ def play(server: str, command: list[str], file: Path) -> str | None:
         try:
             for line in starter.stdout:
                 lines = [*lines[-9:], line]
-                missed = missed or "updates may be missing" in line
+                missed = missed or "may be missing" in line
                 if match := SIGNATURE.search(line):
                     transaction = slot_and_index(match[0])
                     if transaction in seen:
@@ -96,7 +104,7 @@ def play(server: str, command: list[str], file: Path) -> str | None:
             else:
                 return f"{len(wanted - seen)} transactions are missing after:\n{''.join(lines)}"
             if missed != result["missed"]:
-                return f"updates may be missing: {missed}, and it should be {result['missed']}"
+                return f"it said that some may be missing: {missed}, and not {result['missed']}"
             starter.send_signal(signal.SIGINT)
             try:
                 starter.communicate(timeout=10)
@@ -110,13 +118,15 @@ def play(server: str, command: list[str], file: Path) -> str | None:
 def main() -> None:
     server = server_path()
     # The starter runs in an empty folder, so the paths have to hold from there.
-    command = [os.path.abspath(part) if os.path.isfile(part) else part for part in sys.argv[1:]]
+    shreds = sys.argv[1:2] == ["--shreds"]
+    arguments = sys.argv[2:] if shreds else sys.argv[1:]
+    command = [os.path.abspath(part) if os.path.isfile(part) else part for part in arguments]
     if not command:
         sys.exit(__doc__)
     # The long list of addresses is for the SDK. A starter has a filter of its own.
     files = [
         file
-        for file in sorted(CASES.glob("geyser-*.json"))
+        for file in sorted(CASES.glob("shreds-*.json" if shreds else "geyser-*.json"))
         if "addresses" not in json.loads(file.read_text())
     ]
     with ThreadPoolExecutor(len(files)) as pool:

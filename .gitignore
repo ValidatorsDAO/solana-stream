@@ -54,8 +54,9 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Go: what `go build` makes in the starter
+# Go: what `go build` makes in the starters
 /client/geyser-go/geyser-go
+/client/shreds-go/shreds-go
 
 # Rust
 target/

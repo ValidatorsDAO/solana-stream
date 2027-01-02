@@ -6,6 +6,7 @@
 - `decode_transaction` of the Python SDK and `DecodeTransaction` of the Go SDK read the accounts and the instructions of a transaction: legacy, version 0 and version 1. They agree with `decodeTransaction` of the TypeScript SDK on 64 mainnet transactions and on 60,000 damaged copies of them.
 - The error of the Python SDK is called `StreamError`, because Shreds have it too. `GeyserError` is the same class and keeps working.
 - The stream cases play the Shreds cases over QUIC too, with real transactions, and `shreds-limit` is new.
+- The starters `client/shreds-py` and `client/shreds-go` print the transactions of a program as the leader sends them out, over QUIC or gRPC. `bench/cases/starter.py --shreds` plays the Shreds cases to them.
 - The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.
 - [Languages](docs/languages.md) and [Geyser basics](docs/geyser-basics.md) are new. They are for developers who know Python, Go or TypeScript and are new to Solana.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.1 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
