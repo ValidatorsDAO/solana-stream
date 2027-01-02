@@ -20,7 +20,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "6.3.0"
+version = "6.3.1"
 description = ""
 authors = ["ELSOUL LABO B.V. <labo@elsoul.nl>"]
 homepage = "https://elsoul.nl/"
@@ -41,7 +41,6 @@ opt-level = 3
 
 [workspace.dependencies]
 anyhow = "1.0.100"
-bs58 = "0.5.1"
 bytes = "1.12.2"
 chrono = "0.4.42"
 clap = { version = "4.5.51", features = ["derive", "env"] }

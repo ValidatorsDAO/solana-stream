@@ -12,5 +12,5 @@ test('bs58.encode gives the text of the bs58 package for every size', async () =
       assert.equal(bs58.encode(data), library.encode(data))
     }
   }
-  assert.equal(bs58.encode([0, 1, 2]), library.encode([0, 1, 2]))
+  assert.equal(bs58.encode([300]), library.encode([300]))
 })
