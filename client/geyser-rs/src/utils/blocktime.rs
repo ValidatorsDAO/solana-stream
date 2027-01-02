@@ -1,9 +1,9 @@
-use bs58;
 use chrono::{DateTime, TimeZone, Utc};
 use dashmap::DashMap;
 use futures::future::join_all;
 use log::info;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
+use solana_signature::Signature;
 use solana_stream_sdk::{GeyserSubscribeUpdate, GeyserUpdateOneof};
 use std::{
     collections::{HashMap, HashSet},
@@ -93,12 +93,12 @@ pub fn prepare_log_message(msg: &GeyserSubscribeUpdate, transactions_by_slot: &T
         let slot = tx_info.slot;
         if let Some(tx) = &tx_info.transaction {
             if let Some(inner_tx) = &tx.transaction {
-                if let Some(sig) = inner_tx.signatures.first() {
-                    let sig_str = bs58::encode(sig).into_string();
+                let first = inner_tx.signatures.first();
+                if let Some(Ok(signature)) = first.map(|s| Signature::try_from(s.as_slice())) {
                     transactions_by_slot
                         .entry(slot)
                         .or_default()
-                        .push((sig_str, received_time));
+                        .push((signature.to_string(), received_time));
                 }
             }
         }

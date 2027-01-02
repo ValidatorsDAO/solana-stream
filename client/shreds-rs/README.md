@@ -89,7 +89,6 @@ This project targets `solana-stream-sdk` 6.3.0:
 - `solana-stream-sdk = "6.3.0"` - Main SDK for Solana streaming
 - `tokio` - Async runtime
 - `dotenvy` - Environment variable loading
-- `solana-entry` - Solana entry types
 - `solana_stream_sdk::decode_entries` - legacy, v0 and v1 wire decoding
 
 ## Example Output

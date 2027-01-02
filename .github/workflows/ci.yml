@@ -42,6 +42,8 @@ jobs:
         run: bash scripts/check-oss-hygiene.sh
       - name: No source file over 400 lines
         run: bash scripts/check-file-length.sh
+      - name: The starters in temp-release/ are copies of client/
+        run: bash scripts/sync-starters.sh --check
       # pnpm adds to this list by itself when someone installs a version of today. Another
       # setting could turn the 24 hours off, so a new one has to be named here as well.
       - name: Only two packages of ours skip the 24 hours of pnpm
