@@ -9,7 +9,7 @@ use crate::utils::config::Config;
 use crate::wallet::load_or_create_wallet;
 use dotenvy;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
-use solana_stream_sdk::GeyserSubscribeUpdate;
+use solana_stream_sdk::{redact::redact_url, GeyserSubscribeUpdate};
 use std::sync::atomic::AtomicU64;
 use std::{fs, net::SocketAddr, sync::Arc};
 use tokio::sync::{mpsc, RwLock};
@@ -30,7 +30,7 @@ const UPDATE_CHANNEL_CAPACITY: usize = 10_000;
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     dotenvy::dotenv().ok();
-    env_logger::init();
+    utils::logging::builder("error").init();
     i18n::init_from_env();
 
     let settings = Settings::from_env()?;
@@ -49,11 +49,15 @@ async fn main() -> Result<(), anyhow::Error> {
     let redis_client = std::env::var("REDIS_URL").ok().and_then(|url| {
         match redis::Client::open(url.as_str()) {
             Ok(client) => {
-                log::info!("Redis client initialized: {}", url);
+                log::info!("Redis client initialized: {}", redact_url(&url));
                 Some(client)
             }
             Err(e) => {
-                log::warn!("Failed to create Redis client ({}): {:?} — continuing without Redis", url, e);
+                log::warn!(
+                    "Failed to create Redis client ({}): {:?} — continuing without Redis",
+                    redact_url(&url),
+                    e
+                );
                 None
             }
         }

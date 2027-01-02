@@ -11,6 +11,8 @@
 
 #[path = "../i18n/mod.rs"]
 mod i18n;
+#[path = "../utils/logging.rs"]
+mod logging;
 #[path = "../webhook.rs"]
 mod webhook;
 
@@ -70,7 +72,7 @@ async fn send_all(url: &str, label: &str) {
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     dotenvy::dotenv().ok();
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    logging::builder("info").init();
 
     let url = std::env::var("WEBHOOK_URL")
         .map_err(|_| anyhow::anyhow!("WEBHOOK_URL is not set in environment"))?;

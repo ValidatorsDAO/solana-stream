@@ -64,3 +64,15 @@ async fn noop_when_already_stopped() {
     maybe_auto_stop_after_cycle(&state).await;
     assert!(!state.read().await.running);
 }
+
+#[tokio::test]
+async fn an_error_in_the_trade_log_has_no_credentials_of_a_url() {
+    let state = make_state(false, true);
+    let error = "Blockhash failed: request for https://edge.erpc.global/?api-key=SECRET";
+    rpc::push_error_log(&state, Pubkey::default(), Pubkey::default(), 0, error.into()).await;
+    let state = state.read().await;
+    assert_eq!(
+        state.trade_logs[0].error.as_deref(),
+        Some("Blockhash failed: request for https://edge.erpc.global/…")
+    );
+}
