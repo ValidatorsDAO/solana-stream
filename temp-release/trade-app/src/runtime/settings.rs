@@ -61,6 +61,9 @@ impl Settings {
             rpc_endpoint.clone()
         };
 
+        check_rpc_url("SOLANA_RPC_ENDPOINT", &rpc_endpoint)?;
+        check_rpc_url("SOLANA_SEND_RPC_ENDPOINT", &send_rpc_endpoint)?;
+
         let webhook_url = env::var("WEBHOOK_URL").ok();
         let api_token = env::var("API_TOKEN").ok();
         let auto_loop = match parse_bool_env("AUTO_LOOP") {
@@ -93,11 +96,33 @@ impl Settings {
     }
 }
 
+/// Refuses a URL that no request can go to. The errors of the requests would show it as it is:
+/// only `http` and `https` URLs lose their API key there.
+fn check_rpc_url(name: &str, value: &str) -> anyhow::Result<()> {
+    let usable = url::Url::parse(value).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+    anyhow::ensure!(usable, "{name} must be an http:// or https:// URL");
+    Ok(())
+}
+
 fn parse_bool_env(key: &str) -> Option<bool> {
     let v = env::var(key).ok()?;
     match v.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Some(true),
         "0" | "false" | "no" | "off" | "" => Some(false),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_rpc_url;
+
+    #[test]
+    fn an_rpc_url_is_http_and_a_refusal_does_not_show_it() {
+        assert!(check_rpc_url("RPC", "https://edge.erpc.global?api-key=SECRET").is_ok());
+        for value in ["wss://edge.erpc.global?api-key=SECRET", "edge.erpc.global/SECRET", ""] {
+            let refusal = check_rpc_url("RPC", value).unwrap_err();
+            assert_eq!(format!("{refusal:?}").lines().next(), Some("RPC must be an http:// or https:// URL"));
+        }
     }
 }
