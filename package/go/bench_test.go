@@ -28,3 +28,15 @@ func BenchmarkUpdates(b *testing.B) {
 	}
 	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "updates/s")
 }
+
+// BenchmarkBase58 writes a signature as text.
+func BenchmarkBase58(b *testing.B) {
+	signature := make([]byte, 64)
+	for i := range signature {
+		signature[i] = byte(255 - 7*i)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		Base58(signature)
+	}
+}

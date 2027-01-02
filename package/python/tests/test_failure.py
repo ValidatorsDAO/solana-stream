@@ -84,3 +84,16 @@ def test_base58():
     assert base58(bytes(32)) == "1" * 32
     assert base58(b"Hello World!") == "2NEpo7TZRRrLZSi2U"
     assert base58(bytes.fromhex("0000287fb4cd")) == "11233QC4"
+
+
+def test_base58_of_every_size():
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    for size in range(1, 65):
+        for zeros in range(size):
+            data = bytes(zeros) + bytes((255 - 7 * i * size) % 256 for i in range(size - zeros))
+            text = base58(data)
+            number = 0
+            for digit in text:
+                number = number * 58 + alphabet.index(digit)
+            assert number == int.from_bytes(data, "big")
+            assert len(text) - len(text.lstrip("1")) == zeros

@@ -1,4 +1,5 @@
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+PAIRS = [first + second for first in ALPHABET for second in ALPHABET]
 
 
 def base58(data: bytes) -> str:
@@ -9,6 +10,7 @@ def base58(data: bytes) -> str:
     number = int.from_bytes(data, "big")
     digits = ""
     while number:
-        number, digit = divmod(number, 58)
-        digits = ALPHABET[digit] + digits
-    return "1" * (len(data) - len(data.lstrip(b"\0"))) + digits
+        number, pair = divmod(number, len(PAIRS))
+        digits = PAIRS[pair] + digits
+    # The highest pair can begin with a zero that is not in data.
+    return "1" * (len(data) - len(data.lstrip(b"\0"))) + digits.lstrip("1")

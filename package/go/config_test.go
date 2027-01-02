@@ -3,6 +3,7 @@ package solanastream
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,6 +84,25 @@ func TestBase58(t *testing.T) {
 	} {
 		if got := Base58(data); got != text {
 			t.Errorf("%s, not %s", got, text)
+		}
+	}
+}
+
+func TestBase58OfEverySize(t *testing.T) {
+	const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+	const digits = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" // Of math/big.
+	for size := 1; size <= 64; size++ {
+		for zeros := range size {
+			data := make([]byte, size)
+			for i := zeros; i < size; i++ {
+				data[i] = byte(255 - 7*(i-zeros)*size)
+			}
+			want := strings.Repeat("1", zeros) + strings.Map(func(digit rune) rune {
+				return rune(alphabet[strings.IndexRune(digits, digit)])
+			}, new(big.Int).SetBytes(data).Text(58))
+			if got := Base58(data); got != want {
+				t.Fatalf("%x: %s, not %s", data, got, want)
+			}
 		}
 	}
 }
