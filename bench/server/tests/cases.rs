@@ -4,12 +4,14 @@ use std::{collections::BTreeSet, path::Path, time::Duration};
 
 use futures::{SinkExt, StreamExt};
 use solana_stream_sdk::{
+    decode_entries,
+    shredstream_proto::{Entry, SubscribeEntriesRequest},
     yellowstone_grpc_proto::prelude::{
         geyser_client::GeyserClient, subscribe_update::UpdateOneof, GetSlotRequest,
         SubscribeRequest, SubscribeRequestFilterAccounts, SubscribeRequestFilterTransactions,
         SubscribeUpdate,
     },
-    GeyserGrpcClient, GeyserReconnectEvent, ShredstreamClient,
+    GeyserGrpcClient, GeyserReconnectEvent, ShredsFilter, ShredstreamClient, SolanaStreamError,
 };
 use stream_cases::{
     case::{Case, End, Service},
@@ -68,6 +70,14 @@ fn transaction(update: SubscribeUpdate) -> Option<(u64, u8)> {
     Some((update.slot, signature[8]))
 }
 
+/// The transaction of a Shreds message, whose signature has to name its slot.
+fn shreds_transaction(message: Entry) -> Option<(u64, u8)> {
+    let entries = decode_entries(&message.entries).unwrap();
+    let signature = entries[0].transactions[0].signatures[0];
+    assert_eq!(signature.as_ref()[..8], message.slot.to_le_bytes());
+    Some((message.slot, signature.as_ref()[8]))
+}
+
 fn request(addresses: usize, from_slot: Option<u64>) -> SubscribeRequest {
     let accounts = SubscribeRequestFilterAccounts {
         account: (0..addresses).map(|i| format!("{i:044}")).collect(),
@@ -80,6 +90,11 @@ fn request(addresses: usize, from_slot: Option<u64>) -> SubscribeRequest {
         transactions: [("transactions".to_owned(), transactions)].into(),
         ..Default::default()
     }
+}
+
+fn shreds_request(addresses: usize) -> SubscribeEntriesRequest {
+    let addresses = (0..addresses).map(|i| format!("{i:044}"));
+    ShredsFilter::for_accounts(addresses).to_entries_request()
 }
 
 /// Reads a stream to its end. Returns its status, or `None` after a silence.
@@ -144,9 +159,12 @@ async fn shreds(case: &Case, name: &str) -> (Seen, bool) {
     let mut client = ShredstreamClient::connect(serve(case).await).await.unwrap();
     let mut seen = Seen::new();
     for stream in &case.streams {
-        let request = ShredstreamClient::create_empty_entries_request();
-        let updates = client.subscribe_entries(request).await.unwrap();
-        let status = read(updates, |entry| Some((entry.slot, 0)), &mut seen).await;
+        let request = shreds_request(case.addresses.unwrap_or(1));
+        let status = match client.subscribe_entries(request).await {
+            Ok(updates) => read(updates, shreds_transaction, &mut seen).await,
+            Err(SolanaStreamError::Status(status)) => Some(status),
+            Err(error) => panic!("{name}: {error}"),
+        };
         assert_end(&stream.end, &status, name);
     }
     (seen, case.streams.len() > 1)
@@ -169,7 +187,7 @@ async fn a_client_that_follows_the_cases_gets_their_results() {
         assert_eq!(times == 3, name == "geyser-repeated", "{name}");
         played += 1;
     }
-    assert_eq!(played, 11);
+    assert_eq!(played, 12);
 }
 
 #[tokio::test]

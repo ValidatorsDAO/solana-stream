@@ -39,7 +39,7 @@ python bench/cases/starter.py python client/geyser-py/main.py
 python bench/cases/starter.py client/geyser-go/geyser-go
 ```
 
-`scripts/generate-geyser.sh` makes the message types of both from `proto/yellowstone`. When `yellowstone-grpc-proto` moves to a new version, copy its proto files there and run it. `--check` says whether something is out of date.
+`scripts/generate-messages.sh` makes the message types of both, from `proto/yellowstone` and from the Shreds proto file of the Rust SDK. When `yellowstone-grpc-proto` moves to a new version, copy its proto files there and run it. `--check` says whether something is out of date.
 
 ## Public repository hygiene
 

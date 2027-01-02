@@ -349,7 +349,7 @@ jobs:
         python: ['3.11', '3.12', '3.13', '3.14']
         oldest: ['']
         include:
-          - { os: ubuntu-latest, python: '3.11', oldest: 'grpcio==1.67.1 protobuf==6.31.1' }
+          - { os: ubuntu-latest, python: '3.11', oldest: 'grpcio==1.67.1 protobuf==6.31.1 aioquic==1.9.3' }
           - { os: macos-latest, python: '3.14' }
           - { os: windows-latest, python: '3.14' }
     defaults:
@@ -488,4 +488,4 @@ jobs:
         run: |
           rustup toolchain install
           cargo fetch --locked
-      - run: scripts/generate-geyser.sh --check
+      - run: scripts/generate-messages.sh --check

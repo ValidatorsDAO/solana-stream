@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from grpc import StatusCode
 
-from .events import GeyserError
+from .events import StreamError
 
 FIRST_DELAY = 0.1
 MAX_DELAY = 30.0
@@ -14,7 +14,7 @@ REFUSAL_SECONDS = 120.0
 """How long a server may refuse a request that it took before. It can still count the old
 connection against a limit, or be starting up."""
 
-_REFUSALS = frozenset(
+REFUSALS = frozenset(
     (
         StatusCode.INVALID_ARGUMENT,
         StatusCode.NOT_FOUND,
@@ -44,7 +44,7 @@ _REFUSED_POSITION = re.compile(
 class Outcome:
     """How a connection went."""
 
-    error: GeyserError
+    error: StreamError
     started: bool = False
     """The server sent something. Yellowstone sends a ping at once."""
     accepted: bool = False
@@ -70,7 +70,7 @@ class Retries:
         if end.accepted:
             self._accepted = True
             self._refused_since = None
-        if end.moved or end.error.code not in _REFUSALS:
+        if end.moved or end.error.code not in REFUSALS:
             self._refused_since = None
         elif not self._accepted or end.changed:
             return None

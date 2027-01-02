@@ -1,8 +1,11 @@
-// Package solanastream streams Solana data to your application: transactions, accounts, slots
-// and blocks from a Yellowstone (Geyser) gRPC server, as they happen.
+// Package solanastream streams Solana data to your application, as it happens.
 //
-// [SubscribeGeyser] keeps the stream going. It connects again after a cut or a silence, goes on
-// where the stream stopped, and says so when updates may be missing.
+// [SubscribeGeyser] brings transactions, accounts, slots and blocks from a Yellowstone (Geyser)
+// gRPC server. It connects again after a cut or a silence, goes on where the stream stopped, and
+// says so when updates may be missing.
+//
+// [SubscribeShreds] brings transactions as the leader sends them out, over QUIC or gRPC. They are
+// earlier, and have no result yet. It connects again too, but nobody sends lost ones again.
 package solanastream
 
 import (
@@ -61,7 +64,7 @@ type GeyserStream struct {
 	idle     time.Duration
 	retries  retries
 	requests requests
-	buffer   buffer
+	buffer   buffer[Event]
 	taken    []Event
 	takenErr error
 }
@@ -79,7 +82,7 @@ func SubscribeGeyser(ctx context.Context, config GeyserConfig, request *geyser.S
 		target:  target,
 		idle:    config.IdleTimeout,
 		retries: retries{max: config.MaxRetries},
-		buffer:  newBuffer(),
+		buffer:  newBuffer[Event](),
 		options: append([]grpc.DialOption{
 			grpc.WithTransportCredentials(transport),
 			grpc.WithInitialWindowSize(windowBytes),

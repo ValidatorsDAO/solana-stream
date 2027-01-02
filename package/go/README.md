@@ -1,9 +1,9 @@
 # Solana Stream SDK for Go
 
-Real-time Solana data for Go: transactions, accounts, slots and blocks from a Yellowstone (Geyser) gRPC server, as they happen.
+Real-time Solana data for Go: transactions, accounts, slots and blocks from a Yellowstone (Geyser) gRPC server, and transactions from [Shreds](#shreds) even before they have a result.
 
 - **It keeps going.** After a cut or a silence it connects again and goes on where it stopped. It tells you when updates may be missing.
-- **It drops nothing.** If your code is slower than the updates, the stream waits for it.
+- **It drops nothing from Geyser.** If your code is slower than the updates, the stream waits for it.
 - **It is plain Go.** There is no cgo, so `go get` is enough and cross-compiling works as always.
 
 New to Solana? [Geyser basics](../../docs/geyser-basics.md) explains the few words you need. To start from a program that runs, take the [starter](../../client/geyser-go/README.md).
@@ -16,7 +16,7 @@ Go 1.26 or later:
 go get github.com/ValidatorsDAO/solana-stream/package/go
 ```
 
-You also need the address of a Geyser gRPC server. [ERPC](https://dashboard.erpc.global/en) has them, and so do other providers.
+You also need the address of a Geyser or a Shreds server. [ERPC](https://dashboard.erpc.global/en) has them, and so do other providers.
 
 ## Use
 
@@ -82,7 +82,42 @@ One field of an `Event` is set:
 
 `Recv` returns an error when the context ended, or when the server refuses the request, because of a wrong token or too many addresses for example. Trying the same again would not help. `status.Code(err)` is the gRPC status.
 
-## Good to know
+## Shreds
+
+Shreds are what the leader sends out while it makes a block. So these transactions come earlier than over Geyser, before they have a result, logs or balances. Some of them fail, and some blocks never become part of the chain.
+
+```go
+config := solanastream.ShredsConfig{Endpoint: "quic://your-endpoint"}
+stream, err := solanastream.SubscribeShreds(context.Background(), config, solanastream.ShredsFor(usdc))
+if err != nil {
+	log.Fatal(err)
+}
+defer stream.Close()
+
+for {
+	event, err := stream.Recv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	switch {
+	case event.Transaction != nil:
+		fmt.Println(event.Transaction.Slot, solanastream.Base58(event.Transaction.Signature()))
+	case event.Disconnected != nil:
+		fmt.Println("connecting again:", event.Disconnected.Err)
+	case event.UpdatesLost != nil:
+		fmt.Println("transactions may be missing")
+	}
+}
+```
+
+- **`quic://` is Shreds QUIC.** If your provider writes the address as `host:443`, put `quic://` in front. Each transaction comes on its own, so none waits behind another. One that gets lost on the way is not sent again, and nobody can tell you.
+- **`http://` and `https://` are Shreds gRPC.** Nothing gets lost while the connection lasts, but a lost packet holds up all that follow it.
+- **`Decode()`** gives the accounts and the instructions, for the legacy format and the versions 0 and 1. `Raw` is the transaction as it is on the wire.
+- **There is no replay.** `UpdatesLost` comes after every cut. It also comes when 64 MiB wait for your code and the SDK has to leave something out, because the server does not wait.
+- **Filters** are in `shredstream.SubscribeEntriesRequest`. `ShredsFor` makes one for addresses, and nil leaves them to the server. An address that a transaction takes from a lookup table does not match.
+- **On Linux, give the socket room for bursts** when you use QUIC: `sudo sysctl -w net.core.rmem_max=8388608`. Without it, `quic-go` writes one line about it to the standard logger.
+
+## Good to know about Geyser
 
 - **Change the filters** of an open stream with `stream.SetRequest(request)`.
 - **Take as long as you need** between two calls of `Recv`. Up to 64 MiB of updates wait in the program, and after that the server has to wait. If you are slower for long, the server ends the connection. The stream then goes on where it was, or says that updates are lost.
@@ -95,7 +130,7 @@ One field of an `Event` is set:
 
 ## Limits
 
-- Geyser gRPC only. Shreds are in the [Rust and TypeScript SDKs](../../docs/languages.md) for now.
+- UDP Shreds, the packets themselves, are in the [Rust SDK](../../docs/languages.md) only.
 - [Measurements, and how to repeat them](../../docs/performance.md#python-and-go)
 
 [Changelog](../../CHANGELOG.md) · [Issues](https://github.com/ValidatorsDAO/solana-stream/issues) · Apache-2.0

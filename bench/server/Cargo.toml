@@ -8,10 +8,14 @@ publish = false
 
 [dependencies]
 futures = { workspace = true }
+prost = { workspace = true }
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rcgen = { version = "0.14.9", default-features = false, features = ["pem", "ring"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 solana-message = { workspace = true }
 solana-stream-sdk = { workspace = true }
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tonic = { workspace = true }
+wincode = { workspace = true }

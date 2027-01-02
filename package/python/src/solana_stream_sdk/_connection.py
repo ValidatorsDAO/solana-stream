@@ -1,18 +1,16 @@
 """One gRPC connection, and what tells that it is dead."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from types import TracebackType
 from typing import Any, Self
 from urllib.parse import urlsplit
 
 import grpc
 import grpc.aio
+from google.protobuf.message import Message
 
-from .events import GeyserError
-from .proto import geyser_pb2 as pb
-
-METHOD = "/geyser.Geyser/Subscribe"
+from .events import StreamError
 
 OPTIONS: tuple[tuple[str, Any], ...] = (
     # How much the server may send ahead of the application. The default, 64 KiB, stops a busy
@@ -90,45 +88,57 @@ class Connection:
 
     def __init__(
         self,
+        method: str,
         target: str,
+        *,
         tls: bool,
         token: str | None,
-        options: Sequence[tuple[str, Any]],
-        requests: AsyncIterator[pb.SubscribeRequest],
+        requests: AsyncIterator[Message],
+        options: Sequence[tuple[str, Any]] = (),
+        root_certificates: bytes | None = None,
     ) -> None:
         options = (*OPTIONS, *options)
         if tls:
-            credentials = grpc.ssl_channel_credentials()
+            credentials = grpc.ssl_channel_credentials(root_certificates)
             self._channel = grpc.aio.secure_channel(target, credentials, options)
         else:
             self._channel = grpc.aio.insecure_channel(target, options)
         # Without a deserializer the updates come as bytes, and their length is known.
         subscribe: grpc.aio.StreamStreamMultiCallable[Any, Any] = self._channel.stream_stream(
-            METHOD, request_serializer=pb.SubscribeRequest.SerializeToString
+            method, request_serializer=lambda message: message.SerializeToString()
         )
         self._call = subscribe(requests, metadata=(("x-token", token),) if token else None)
-        self._ended: GeyserError | None = None
+        self._ended: StreamError | None = None
 
-    def end(self, error: GeyserError) -> None:
+    def end(self, error: StreamError) -> None:
         """Makes `read` raise this error."""
         self._ended = self._ended or error
         self._call.cancel()
 
+    async def answered(self) -> bool:
+        """Waits for the headers of the server, and says whether it takes the request. When it
+        refuses it, they come with the end of the call."""
+        await self._wait(self._call.initial_metadata())
+        return not self._call.done()
+
     async def read(self) -> bytes:
-        """The next update as it is on the wire. Raises GeyserError when there is none."""
+        """The next update as it is on the wire. Raises StreamError when there is none."""
+        data = await self._wait(self._call.read())
+        if isinstance(data, bytes):
+            return data
+        raise self._ended or StreamError(grpc.StatusCode.UNAVAILABLE, "the server ended the stream")
+
+    async def _wait(self, answer: Awaitable[Any]) -> Any:
         try:
-            data = await self._call.read()
+            return await answer
         except grpc.aio.AioRpcError as error:
-            raise self._ended or GeyserError(error.code(), error.details() or "") from None
+            raise self._ended or StreamError(error.code(), error.details() or "") from None
         except asyncio.CancelledError:
             # Either `end` cancelled the call, or somebody cancelled this task.
             task = asyncio.current_task()
             if self._ended is None or (task is not None and task.cancelling()):
                 raise
             raise self._ended from None
-        if isinstance(data, bytes):
-            return data
-        raise self._ended or GeyserError(grpc.StatusCode.UNAVAILABLE, "the server ended the stream")
 
     async def close(self) -> None:
         await self._channel.close()

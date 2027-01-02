@@ -6,8 +6,8 @@
 version that the Rust SDK uses. The Python and Go packages are generated from them:
 
 ```bash
-bash scripts/generate-geyser.sh           # writes the files
-bash scripts/generate-geyser.sh --check   # fails when they are not what is in git
+bash scripts/generate-messages.sh           # writes the files
+bash scripts/generate-messages.sh --check   # fails when they are not what is in git
 ```
 
 To move to a new version, copy the two files of the version in `Cargo.lock` here, and run it.

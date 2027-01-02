@@ -248,7 +248,7 @@ func TestRecvReturnsWhenTheStreamIsClosed(t *testing.T) {
 
 func TestTheErrorComesAfterEverythingThatArrived(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		buffer := newBuffer()
+		buffer := newBuffer[Event]()
 		buffer.limit = 1
 		put := make(chan error, 1)
 		go func() {

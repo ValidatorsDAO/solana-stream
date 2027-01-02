@@ -1,7 +1,9 @@
-//! A gRPC server that plays a case: Geyser or Shreds streams that end, fall silent, refuse a
-//! position, repeat or reorder updates. The same file gives every client the same streams.
+//! A server that plays a case: Geyser or Shreds streams that end, fall silent, refuse a position,
+//! repeat or reorder updates. The same file gives every client the same streams. Shreds come over
+//! gRPC and QUIC.
 
 use std::{
+    error::Error,
     io::Write,
     pin::Pin,
     sync::{
@@ -14,10 +16,7 @@ use std::{
 use futures::{stream, FutureExt, Stream, StreamExt, TryStreamExt};
 use serde_json::json;
 use solana_stream_sdk::{
-    shredstream_proto::{
-        shredstream_proxy_server::{ShredstreamProxy, ShredstreamProxyServer},
-        Entry, SubscribeEntriesRequest,
-    },
+    shredstream_proto::shredstream_proxy_server::ShredstreamProxyServer,
     yellowstone_grpc_proto::prelude::{
         geyser_server::{Geyser, GeyserServer},
         *,
@@ -31,8 +30,11 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tonic::{Code, Request, Response, Status, Streaming};
 
 pub mod case;
+mod quic;
+mod shreds;
 mod updates;
 use case::{Case, Service};
+pub use quic::CERTIFICATE;
 pub use updates::TRANSACTIONS;
 
 type Updates<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
@@ -43,9 +45,10 @@ struct Player {
     subscriptions: Arc<AtomicUsize>,
 }
 
-/// Plays `case` to every client of `listener`, until the process ends.
-pub async fn play(case: Case, listener: TcpListener) -> Result<(), tonic::transport::Error> {
-    let service = case.service;
+/// Plays `case` to every client of `listener`, until the process ends. A Shreds case is there over
+/// QUIC too, at the UDP port with the same number.
+pub async fn play(case: Case, listener: TcpListener) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let (service, address) = (case.service, listener.local_addr()?);
     let player = Player {
         case: Arc::new(case),
         subscriptions: Arc::default(),
@@ -58,9 +61,13 @@ pub async fn play(case: Case, listener: TcpListener) -> Result<(), tonic::transp
     let mut server = tonic::transport::Server::builder();
     let router = match service {
         Service::Geyser => server.add_service(GeyserServer::new(player)),
-        Service::Shredstream => server.add_service(ShredstreamProxyServer::new(player)),
+        Service::Shredstream => {
+            tokio::spawn(quic::serve(player.clone(), quic::listen(address)?));
+            server.add_service(ShredstreamProxyServer::new(player))
+        }
     };
-    router.serve_with_incoming(connections).await
+    router.serve_with_incoming(connections).await?;
+    Ok(())
 }
 
 /// Prints a line. A reader that closed the pipe does not stop the server.
@@ -88,7 +95,11 @@ impl Player {
         let second = Duration::from_secs(1);
         let pause = stream.per_second.map(|slots| second / slots);
         let start = Instant::now();
-        let slots = stream::iter(stream.slots(from_slot)?).zip(stream::iter(0..));
+        let slots = stream.slots(from_slot)?;
+        if let (true, Some(end)) = (slots.is_empty(), &stream.end) {
+            return Err(Status::new(end.code(), &end.message));
+        }
+        let slots = stream::iter(slots).zip(stream::iter(0..));
         let slots = slots.then(move |(slot, number)| async move {
             if let Some(pause) = pause {
                 sleep_until(start + pause * number).await;
@@ -129,27 +140,6 @@ async fn first_request(
         }
     }
     Err(Status::invalid_argument("the client sent no request"))
-}
-
-#[tonic::async_trait]
-impl ShredstreamProxy for Player {
-    type SubscribeEntriesStream = Updates<Entry>;
-
-    async fn subscribe_entries(
-        &self,
-        request: Request<SubscribeEntriesRequest>,
-    ) -> Result<Response<Self::SubscribeEntriesStream>, Status> {
-        let accounts = request.get_ref().accounts.values();
-        let addresses = accounts.map(|filter| filter.account.len()).sum();
-        // A `Vec<Entry>` with nothing in it. The slot says which message this is.
-        let updates = self.next(None, addresses, |slot, _| {
-            vec![Entry {
-                slot,
-                entries: vec![0; 8],
-            }]
-        })?;
-        Ok(Response::new(updates))
-    }
 }
 
 fn not_in_a_case<T>() -> Result<Response<T>, Status> {
