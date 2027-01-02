@@ -89,6 +89,7 @@ func TestBase58(t *testing.T) {
 }
 
 func TestBase58OfEverySize(t *testing.T) {
+	const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 	const digits = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" // Of math/big.
 	for size := 1; size <= 64; size++ {
 		for zeros := range size {
@@ -97,7 +98,7 @@ func TestBase58OfEverySize(t *testing.T) {
 				data[i] = byte(255 - 7*(i-zeros)*size)
 			}
 			want := strings.Repeat("1", zeros) + strings.Map(func(digit rune) rune {
-				return rune(base58Alphabet[strings.IndexRune(digits, digit)])
+				return rune(alphabet[strings.IndexRune(digits, digit)])
 			}, new(big.Int).SetBytes(data).Text(58))
 			if got := Base58(data); got != want {
 				t.Fatalf("%x: %s, not %s", data, got, want)
