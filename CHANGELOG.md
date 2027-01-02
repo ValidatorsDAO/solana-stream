@@ -30,12 +30,12 @@
 
 ## Python SDK 0.2.1 - 2027-01-02
 
-Update if you receive Shreds QUIC in Python. Programs for 0.2.0 run without a change.
+Published from commit `66359a64`. Update if you receive Shreds QUIC in Python. Programs for 0.2.0 run without a change.
 
-- Large transactions that arrive together are no longer lost over Shreds QUIC. Each one larger than about 1,400 bytes comes in a QUIC stream of its own. The client let the server open 128 at once, and the server drops what is beyond that without a word. It is 1,024 now, as in the Go, Rust and TypeScript SDKs. In 180 slots of Pump.fun transactions from mainnet, 0.2.0 missed 1,126 of 43,425 that the Go SDK received at the same time. In the next test, with 178 slots, 0.2.1 missed none of 47,326.
+- Hundreds of large transactions can arrive together over Shreds QUIC without a loss. Each one larger than about 1,400 bytes comes in a QUIC stream of its own. The client let the server open 128 at once, and the server drops what is beyond that without a word. The limit is 1,024 now. aioquic renews it late, so about 512 can be free when a burst starts, and more than that at once can still be lost; the Go SDK did not lose any with 1,000 at once. In 180 slots of Pump.fun transactions from mainnet, 0.2.0 missed 1,126 of 43,425 that the Go SDK received at the same time. In the next test, with 178 slots, 0.2.1 missed none of 47,326.
 - A `quic://` endpoint whose host name cannot exist, such as `quic://a..b`, is a `ValueError` at once, as other wrong endpoints are. International host names work.
 
-The package is on [PyPI](https://pypi.org/project/solana-stream-sdk/0.2.1/).
+- **Python:** [package](https://pypi.org/project/solana-stream-sdk/0.2.1/). The wheel has SHA-256 `7bdb2d6364bd736ee8f69e69d6343658b9a85aecacff85574b010e7499465faa` and the source archive `18a7fe9b8922aba8c2dbc84b4015df1b92f03c31490d60c94348820791e4d314`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53323092790)
 
 ## Python SDK 0.2.0 and Go SDK 0.2.0 - 2027-01-02
 
