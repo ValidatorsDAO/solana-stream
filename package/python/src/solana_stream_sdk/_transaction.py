@@ -80,7 +80,11 @@ def decode_entries(batch: bytes) -> Iterator[tuple[int, int, bytes, Transaction]
     """The transactions of a batch of entries, which is what one message of Shreds gRPC carries:
     the entry, the place in the entry, the transaction as it is on the wire, and decoded."""
     reader = _Reader(batch)
-    for entry in range(reader.integer(8)):
+    entries = reader.integer(8)
+    if not entries:
+        # A block marker of Alpenglow looks like this, with the marker after the 0.
+        return
+    for entry in range(entries):
         reader.take(8 + KEY_BYTES)  # The number of hashes, and the hash.
         for index in range(reader.integer(8)):
             start = reader.position

@@ -206,25 +206,85 @@ func TestARefusalOfShredsEndsTheStream(t *testing.T) {
 		}))
 	})
 	t.Run("grpc", func(t *testing.T) {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		server := grpc.NewServer()
-		shredstream.RegisterShredstreamProxyServer(server, noContract{})
-		go server.Serve(listener)
-		t.Cleanup(server.Stop)
-		check(t, ShredsConfig{Endpoint: "http://" + listener.Addr().String()})
+		check(t, serveShredsGRPC(t, func(stream shredsGRPC) error {
+			// Some servers send their headers before they look at the request.
+			_ = stream.SendHeader(nil)
+			token := metadata.ValueFromIncomingContext(stream.Context(), "x-token")
+			return status.Error(codes.PermissionDenied, "no contract for "+strings.Join(token, ","))
+		}))
 	})
 }
 
-type noContract struct {
+type shredsGRPC = shredstream.ShredstreamProxy_SubscribeEntriesServer
+
+// shredsService is what a server does with one subscription.
+type shredsService struct {
 	shredstream.UnimplementedShredstreamProxyServer
+	serve func(stream shredsGRPC) error
 }
 
-func (noContract) SubscribeEntries(_ *shredstream.SubscribeEntriesRequest, stream shredstream.ShredstreamProxy_SubscribeEntriesServer) error {
-	token := metadata.ValueFromIncomingContext(stream.Context(), "x-token")
-	return status.Error(codes.PermissionDenied, "no contract for "+strings.Join(token, ","))
+func (s shredsService) SubscribeEntries(_ *shredstream.SubscribeEntriesRequest, stream shredsGRPC) error {
+	return s.serve(stream)
+}
+
+func serveShredsGRPC(t *testing.T, serve func(stream shredsGRPC) error) ShredsConfig {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	shredstream.RegisterShredstreamProxyServer(server, shredsService{serve: serve})
+	go server.Serve(listener)
+	t.Cleanup(server.Stop)
+	return ShredsConfig{Endpoint: "http://" + listener.Addr().String()}
+}
+
+// With a filter that matches rarely, a healthy connection ends by the idle timeout again and
+// again. That is no failure, so it does not use up MaxRetries, and the next one comes at once.
+func TestQuietShredsAreNoFailure(t *testing.T) {
+	config := serveShredsGRPC(t, func(stream shredsGRPC) error {
+		time.Sleep(20 * time.Millisecond)
+		_ = stream.SendHeader(nil)
+		<-stream.Context().Done()
+		return nil
+	})
+	config.IdleTimeout, config.MaxRetries = 100*time.Millisecond, 1
+	stream := subscribeShreds(t, config, nil)
+	for range 4 {
+		for _, wanted := range []string{"DeadlineExceeded", "lost"} {
+			if got := nextShreds(t, stream); got != wanted {
+				t.Fatalf("%s instead of %s", got, wanted)
+			}
+		}
+	}
+}
+
+// What comes after a frame that is none belongs to no stream, so it must not reach the
+// application while a transaction that stopped on its way holds up the end.
+func TestAFrameThatIsNoneEndsTheConnectionAtOnce(t *testing.T) {
+	config := serveShreds(t, func(number int, _ []byte, answer io.WriteCloser, connection *quic.Conn) {
+		accept(answer)
+		if number > 0 {
+			_ = connection.SendDatagram(shredsFrameOf(9, []byte{0}))
+			return
+		}
+		stalled, _ := connection.OpenUniStream()
+		_, _ = stalled.Write(shredsFrameOf(1, make([]byte, 2000))[:1500])
+		time.Sleep(50 * time.Millisecond)
+		broken, _ := connection.OpenUniStream()
+		_, _ = broken.Write([]byte("no frame"))
+		_ = broken.Close()
+		for connection.Context().Err() == nil {
+			time.Sleep(50 * time.Millisecond)
+			_ = connection.SendDatagram(shredsFrameOf(2, []byte{0}))
+		}
+	})
+	stream := subscribeShreds(t, config, nil)
+	for _, wanted := range []string{"Internal", "lost", "9"} {
+		if got := nextShreds(t, stream); got != wanted {
+			t.Fatalf("%s instead of %s", got, wanted)
+		}
+	}
 }
 
 func TestAWrongShredsConfigIsAnErrorAtOnce(t *testing.T) {

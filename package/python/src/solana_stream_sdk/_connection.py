@@ -115,9 +115,11 @@ class Connection:
         self._ended = self._ended or error
         self._call.cancel()
 
-    async def answered(self) -> None:
-        """Waits for the headers of the server. They also come when it refuses the request."""
+    async def answered(self) -> bool:
+        """Waits for the headers of the server, and says whether it takes the request. When it
+        refuses it, they come with the end of the call."""
         await self._wait(self._call.initial_metadata())
+        return not self._call.done()
 
     async def read(self) -> bytes:
         """The next update as it is on the wire. Raises StreamError when there is none."""

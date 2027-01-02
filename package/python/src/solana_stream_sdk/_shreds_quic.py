@@ -81,6 +81,7 @@ def reader(
             # The client hears by itself how the handshake ends.
             wait_connected=False,
         )
+        client: Client | None = None
         try:
             async with asyncio.timeout(CONNECT_SECONDS) as limit, connection as protocol:
                 client = cast(Client, protocol)
@@ -93,6 +94,10 @@ def reader(
             raise StreamError(grpc.StatusCode.UNAVAILABLE, message) from None
         except OSError as error:
             raise StreamError(grpc.StatusCode.UNAVAILABLE, str(error)) from None
+        finally:
+            # aioquic leaves it open when this task is cancelled while the connection ends.
+            if client is not None and client.transport is not None:
+                client.transport.close()
 
     return read
 
@@ -130,6 +135,7 @@ class Client(QuicConnectionProtocol):
         super().__init__(*args, **options)
         self.answered = asyncio.Event()
         """The server took the request, or the connection ended."""
+        self.transport: asyncio.BaseTransport | None = None
         self._ended: asyncio.Future[StreamError] = self._loop.create_future()
         self._stream = stream
         self._request = request
@@ -147,6 +153,7 @@ class Client(QuicConnectionProtocol):
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         super().connection_made(transport)
+        self.transport = transport
         with contextlib.suppress(OSError):
             transport.get_extra_info("socket").setsockopt(
                 socket.SOL_SOCKET, socket.SO_RCVBUF, SOCKET_BYTES

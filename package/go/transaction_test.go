@@ -127,9 +127,13 @@ func TestDamagedTransactionsAreErrors(t *testing.T) {
 	// One entry that says it has a transaction, without one, and then with something else.
 	entry := make([]byte, 64)
 	entry[0], entry[48] = 1, 1
-	for _, batch := range [][]byte{nil, bytes.Repeat([]byte{0xff}, 8), entry[:20], entry[:56], entry, make([]byte, 9)} {
+	for _, batch := range [][]byte{nil, bytes.Repeat([]byte{0xff}, 8), entry[:20], entry[:56], entry} {
 		if err := decodeEntries(batch, func(uint32, uint16, []byte, *Transaction) {}); err == nil {
 			t.Fatalf("%x is no error", batch)
 		}
+	}
+	// A block marker of Alpenglow: no entries, and then the marker.
+	if err := decodeEntries(append(make([]byte, 8), 1, 2, 3), nil); err != nil {
+		t.Fatal(err)
 	}
 }

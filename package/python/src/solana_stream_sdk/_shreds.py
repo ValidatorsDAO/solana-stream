@@ -106,18 +106,21 @@ class ShredsStream(Subscription[ShredsEvent]):
         """When the server took the request of this connection."""
         self._any = False
         """This connection brought a transaction."""
+        self._quiet = False
+        """This connection ended by the idle timeout."""
 
     async def _connect_until_refused(self) -> None:
         while True:
-            self._since, self._any = None, False
+            self._since, self._any, self._quiet = None, False, False
             error = await self._receive()
             now = time.monotonic()
-            # Over gRPC the headers of a refusal look like the ones of a stream.
+            # Over gRPC a server can send its headers and then refuse the request.
             accepted = self._any or (self._since is not None and error.code not in REFUSALS)
             if self._since is not None:
                 self._lost = True
             # With a filter that matches rarely, nothing but the time tells that it works.
-            progress = self._any or (accepted and now - (self._since or now) > MAX_DELAY)
+            stayed = self._quiet or now - (self._since or now) > MAX_DELAY
+            progress = self._any or (accepted and stayed)
             delay = self._retries.next(Outcome(error, accepted, accepted), progress, now)
             if delay is None:
                 raise error
@@ -131,6 +134,7 @@ class ShredsStream(Subscription[ShredsEvent]):
                 with Watchdog(self._idle_timeout, lambda: silence.reschedule(0)) as self._watchdog:
                     await self._read()
         except TimeoutError:
+            self._quiet = True
             message = f"nothing received for {self._idle_timeout} s"
             return StreamError(grpc.StatusCode.DEADLINE_EXCEEDED, message)
         except StreamError as error:
@@ -150,8 +154,8 @@ class ShredsStream(Subscription[ShredsEvent]):
             root_certificates=self._root_certificates,
         )
         try:
-            await connection.answered()
-            self.started()
+            if await connection.answered():
+                self.started()
             while True:
                 batch = pb.Entry.FromString(await connection.read())
                 self.alive()

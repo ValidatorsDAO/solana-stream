@@ -75,7 +75,7 @@ func shredsOverQUIC(config ShredsConfig, request *shredstream.SubscribeEntriesRe
 		// Both read what arrived before the end, so wait for both.
 		var readers sync.WaitGroup
 		readers.Go(func() { end(readDatagrams(ctx, connection, got)) })
-		readers.Go(func() { end(readStreams(ctx, connection, got)) })
+		readers.Go(func() { end(readStreams(ctx, end, connection, got)) })
 		readers.Wait()
 		return shredsError(context.Cause(ctx))
 	}, nil
@@ -155,20 +155,21 @@ func readDatagrams(ctx context.Context, connection *quic.Conn, got *shredsReceiv
 	}
 }
 
-func readStreams(ctx context.Context, connection *quic.Conn, got *shredsReceiver) error {
-	ctx, end := context.WithCancelCause(ctx)
-	defer end(nil)
+func readStreams(ctx context.Context, end context.CancelCauseFunc, connection *quic.Conn, got *shredsReceiver) error {
 	var readers sync.WaitGroup
 	defer readers.Wait()
 	for {
 		stream, err := connection.AcceptUniStream(ctx)
 		if err != nil {
-			return cmp.Or(context.Cause(ctx), err)
+			return err
 		}
 		readers.Go(func() {
 			frame, err := io.ReadAll(io.LimitReader(stream, frameHeaderBytes+maxTransactionBytes+1))
 			if err != nil {
-				got.lose()
+				// The end of a connection tells by itself that something is missing.
+				if _, reset := errors.AsType[*quic.StreamError](err); reset {
+					got.lose()
+				}
 				return
 			}
 			got.alive()

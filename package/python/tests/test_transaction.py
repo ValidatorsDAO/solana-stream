@@ -83,6 +83,8 @@ def test_damaged_transactions_are_errors():
             decode_transaction(raw + b"\0")
     # One entry that says it has a transaction, without one, and then with something else.
     entry = bytes([1, *bytes(47), 1, *bytes(15)])
-    for batch in (b"", b"\xff" * 8, entry[:20], entry[:56], entry, bytes(9)):
+    for batch in (b"", b"\xff" * 8, entry[:20], entry[:56], entry):
         with pytest.raises(ValueError):
             list(decode_entries(batch))
+    # A block marker of Alpenglow: no entries, and then the marker.
+    assert list(decode_entries(bytes(8) + b"\1\2\3")) == []

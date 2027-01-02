@@ -187,23 +187,27 @@ func (s *ShredsStream) run() error {
 }
 
 // receive reads one connection to its end. It is progress when it brought a transaction, or
-// stayed for a while: with a filter that matches rarely, nothing else tells.
+// stayed until the idle timeout or for a while: with a filter that matches rarely, nothing else
+// tells.
 func (s *ShredsStream) receive(got *shredsReceiver) (end outcome, progress bool) {
 	ctx, cancel := context.WithCancelCause(s.ctx)
 	defer cancel(nil)
 	got.reset(s.idle, func() { cancel(errNoShreds) })
 	defer got.stop()
 	end.err = s.connect(ctx, got)
-	if context.Cause(ctx) == errNoShreds {
+	quiet := context.Cause(ctx) == errNoShreds
+	if quiet {
 		end.err = errNoShreds
 	}
 	got.mu.Lock()
 	defer got.mu.Unlock()
-	end.started, end.accepted = got.accepted, got.accepted
 	if got.accepted {
 		got.lost = true
 	}
-	return end, got.any || got.accepted && time.Since(got.since) > maxDelay
+	// Over gRPC a server can send its headers and then refuse the request.
+	end.accepted = got.any || got.accepted && !refusesRequest(end.err)
+	end.started = end.accepted
+	return end, got.any || end.accepted && (quiet || time.Since(got.since) > maxDelay)
 }
 
 // shredsReceiver takes what the connection brings, from more than one goroutine.

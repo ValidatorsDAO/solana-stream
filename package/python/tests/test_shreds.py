@@ -19,6 +19,7 @@ from solana_stream_sdk import (
     ShredsTransaction,
     StreamError,
     UpdatesLost,
+    _shreds_quic,
     _subscription,
     shreds_for,
     subscribe_shreds,
@@ -169,6 +170,93 @@ async def test_a_refusal_of_shreds_ends_the_stream(shreds):
                 await anext(stream)
     assert error.value.code is grpc.StatusCode.PERMISSION_DENIED
     assert error.value.message == "no contract for me"
+
+
+@pytest.fixture
+async def shreds_grpc():
+    """Starts a gRPC server that does this with each subscription, and returns its address."""
+    servers = []
+
+    async def start(script):
+        numbers = iter(range(1000))
+
+        async def subscribe(_, context):
+            await script(next(numbers), context)
+
+        handler = grpc.unary_stream_rpc_method_handler(subscribe)
+        server = grpc.aio.server()
+        methods = {"SubscribeEntries": handler}
+        name = "shredstream.ShredstreamProxy"
+        server.add_generic_rpc_handlers((grpc.method_handlers_generic_handler(name, methods),))
+        port = server.add_insecure_port("127.0.0.1:0")
+        await server.start()
+        servers.append(server)
+        return f"http://127.0.0.1:{port}"
+
+    yield start
+    for server in servers:
+        await server.stop(None)
+
+
+async def test_a_refusal_over_grpc_is_no_stream(shreds_grpc):
+    """Nothing is missing when there was no stream before, and a refusal ends it at once."""
+
+    async def script(number, context):
+        if number == 0:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "starting up")
+        await context.send_initial_metadata(())
+        await context.abort(grpc.StatusCode.PERMISSION_DENIED, "no contract")
+
+    url = await shreds_grpc(script)
+    async with asyncio.timeout(10), subscribe_shreds(url) as stream:
+        first = await anext(stream)
+        assert isinstance(first, Disconnected) and first.error.message == "starting up"
+        with pytest.raises(StreamError, match="no contract"):
+            await anext(stream)
+
+
+async def test_quiet_shreds_are_no_failure(shreds_grpc):
+    """With a filter that matches rarely, a healthy connection ends by the idle timeout again and
+    again. That does not use up `max_retries`."""
+
+    async def script(_, context):
+        await context.send_initial_metadata(())
+        await asyncio.sleep(60)
+
+    url = await shreds_grpc(script)
+    async with (
+        asyncio.timeout(10),
+        subscribe_shreds(url, idle_timeout=0.1, max_retries=1) as stream,
+    ):
+        for _ in range(4):
+            cut = await anext(stream)
+            assert cut.error.code is grpc.StatusCode.DEADLINE_EXCEEDED
+            assert await anext(stream) == UpdatesLost(None)
+
+
+async def test_close_closes_the_socket_of_a_connection_that_is_ending(shreds, monkeypatch):
+    async def script(_, __, quic, transmit):
+        quic.send_stream_data(0, answer(), end_stream=True)
+        quic.send_datagram_frame(b"no frame")
+        transmit()
+
+    made, ending = [], asyncio.Event()
+    connection_made = _shreds_quic.Client.connection_made
+
+    def remember(self, transport):
+        made.append(transport)
+        connection_made(self, transport)
+
+    async def wait_closed(_):
+        ending.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(_shreds_quic.Client, "connection_made", remember)
+    monkeypatch.setattr(_shreds_quic.Client, "wait_closed", wait_closed)
+    url, trusted = await shreds(script)
+    async with asyncio.timeout(10), subscribe_shreds(url, root_certificates=trusted):
+        await ending.wait()
+    assert [transport.is_closing() for transport in made] == [True]
 
 
 async def test_an_unknown_certificate_is_not_trusted(shreds):

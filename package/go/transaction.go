@@ -76,7 +76,12 @@ func DecodeTransaction(raw []byte) (*Transaction, error) {
 // hands over its transactions.
 func decodeEntries(batch []byte, take func(entry uint32, index uint16, raw []byte, decoded *Transaction)) error {
 	reader := wireReader{data: batch}
-	for entry := range reader.u64() {
+	entries := reader.u64()
+	if entries == 0 {
+		// A block marker of Alpenglow looks like this, with the marker after the 0.
+		return reader.err
+	}
+	for entry := range entries {
 		reader.bytes(8 + keyBytes) // The number of hashes, and the hash.
 		for index := range reader.u64() {
 			start := reader.data
