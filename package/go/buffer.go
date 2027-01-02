@@ -10,42 +10,47 @@ import (
 const bufferBytes = 64 << 20
 
 // buffer holds the events that the application has not taken yet.
-type buffer struct {
+type buffer[E any] struct {
 	limit   int
 	mu      sync.Mutex
-	events  []Event
+	events  []E
 	bytes   int
 	end     error
 	filled  chan struct{}
 	emptied chan struct{}
 }
 
-func newBuffer() buffer {
-	return buffer{limit: bufferBytes, filled: make(chan struct{}, 1), emptied: make(chan struct{}, 1)}
+func newBuffer[E any]() buffer[E] {
+	return buffer[E]{limit: bufferBytes, filled: make(chan struct{}, 1), emptied: make(chan struct{}, 1)}
 }
 
 // put adds an event, once there is room for it.
-func (b *buffer) put(ctx context.Context, event Event, bytes int) error {
-	for {
-		b.mu.Lock()
-		if b.bytes < b.limit {
-			b.events = append(b.events, event)
-			b.bytes += bytes
-			b.mu.Unlock()
-			signal(b.filled)
-			return nil
-		}
-		b.mu.Unlock()
+func (b *buffer[E]) put(ctx context.Context, event E, bytes int) error {
+	for !b.offer(event, bytes) {
 		select {
 		case <-b.emptied:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
+	return nil
+}
+
+// offer adds an event if there is room for it now.
+func (b *buffer[E]) offer(event E, bytes int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.bytes >= b.limit {
+		return false
+	}
+	b.events = append(b.events, event)
+	b.bytes += bytes
+	signal(b.filled)
+	return true
 }
 
 // take waits until there are events, and takes them all. The error comes after the last one.
-func (b *buffer) take() ([]Event, error) {
+func (b *buffer[E]) take() ([]E, error) {
 	for {
 		b.mu.Lock()
 		events, end := b.events, b.end
@@ -63,7 +68,7 @@ func (b *buffer) take() ([]Event, error) {
 }
 
 // close sets the error that comes after the last event.
-func (b *buffer) close(end error) {
+func (b *buffer[E]) close(end error) {
 	b.mu.Lock()
 	b.end = end
 	b.mu.Unlock()

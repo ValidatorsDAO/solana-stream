@@ -9,8 +9,8 @@ use solana_stream_sdk::{
     VersionedTransaction,
 };
 
-/// The transactions of the sample input, as a Geyser server writes them.
-static SAMPLE: LazyLock<Vec<Transaction>> = LazyLock::new(|| {
+/// The transactions of the sample input.
+pub static SAMPLE: LazyLock<Vec<VersionedTransaction>> = LazyLock::new(|| {
     let mut input = &include_bytes!("../../inputs/sample.entries")[..];
     let mut transactions = Vec::new();
 
@@ -19,12 +19,16 @@ static SAMPLE: LazyLock<Vec<Transaction>> = LazyLock::new(|| {
         let (message, rest) = rest.split_at(u32::from_le_bytes(*length) as usize);
 
         for entry in decode_entries(message).unwrap() {
-            transactions.extend(entry.transactions.iter().map(transaction));
+            transactions.extend(entry.transactions);
         }
         input = rest;
     }
     transactions
 });
+
+/// The same, as a Geyser server writes them.
+static UPDATES: LazyLock<Vec<Transaction>> =
+    LazyLock::new(|| SAMPLE.iter().map(transaction).collect());
 
 fn transaction(from: &VersionedTransaction) -> Transaction {
     let message = &from.message;
@@ -93,7 +97,7 @@ pub fn of_slot(request: &SubscribeRequest, slot: u64, cut_short: bool) -> Vec<Su
     for index in 0..if cut_short { 1 } else { TRANSACTIONS } {
         push(request.transactions.keys().cloned().collect(), &|| {
             let number = slot as usize * usize::from(TRANSACTIONS) + usize::from(index);
-            let mut transaction = SAMPLE[number % SAMPLE.len()].clone();
+            let mut transaction = UPDATES[number % UPDATES.len()].clone();
             let signature = &mut transaction.signatures[0];
             signature[..8].copy_from_slice(&slot.to_le_bytes());
             signature[8] = index;

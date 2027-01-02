@@ -15,7 +15,8 @@ func BenchmarkUpdates(b *testing.B) {
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		b.Fatal(err)
 	}
-	stream, err := SubscribeGeyser(b.Context(), GeyserConfig{Endpoint: play(b, casesServer(b), file)}, transactions())
+	address, _ := play(b, casesServer(b), file)
+	stream, err := SubscribeGeyser(b.Context(), GeyserConfig{Endpoint: "http://" + address}, transactions())
 	if err != nil {
 		b.Fatal(err)
 	}

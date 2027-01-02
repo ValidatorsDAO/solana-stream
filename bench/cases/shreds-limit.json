@@ -1,0 +1,16 @@
+{
+  "about": "After a cut, the server still counts the old stream against the limit of the customer and refuses the new one for a moment.",
+  "service": "shredstream",
+  "streams": [
+    { "live": 100, "until": 119, "end": { "status": "UNAVAILABLE" } },
+    { "live": 130, "until": 129, "end": { "status": "RESOURCE_EXHAUSTED", "message": "too many streams" } },
+    { "live": 140, "until": 149 }
+  ],
+  "result": {
+    "slots": [
+      [100, 119],
+      [140, 149]
+    ],
+    "missed": true
+  }
+}

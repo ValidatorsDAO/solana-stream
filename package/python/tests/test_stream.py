@@ -12,7 +12,7 @@ from solana_stream_sdk import (
     SubscribeRequest,
     SubscribeUpdate,
     UpdatesLost,
-    _stream,
+    _subscription,
     subscribe_geyser,
 )
 from solana_stream_sdk._connection import parse_endpoint
@@ -130,7 +130,7 @@ async def test_a_dead_connection_is_not_used_again(serve):
 
 @pytest.mark.parametrize("blocks_the_event_loop", [False, True])
 async def test_a_slow_application_gets_every_update(serve, monkeypatch, blocks_the_event_loop):
-    monkeypatch.setattr(_stream, "BUFFER_BYTES", 100)
+    monkeypatch.setattr(_subscription, "BUFFER_BYTES", 100)
     rested = asyncio.Event()
 
     async def script(_, first, context):
@@ -249,7 +249,7 @@ async def test_tls(tmp_path, monkeypatch):
         # The certificate is not from a public authority, so this one must not connect.
         async with subscribe_geyser(url, transactions()) as stream:
             assert isinstance(await anext(stream), Disconnected)
-        monkeypatch.setattr(grpc, "ssl_channel_credentials", lambda: trusted)
+        monkeypatch.setattr(grpc, "ssl_channel_credentials", lambda _: trusted)
         async with subscribe_geyser(url, transactions()) as stream:
             assert isinstance(await anext(stream), SubscribeUpdate)
     await secure.stop(None)

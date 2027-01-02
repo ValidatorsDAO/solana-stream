@@ -2,7 +2,10 @@ package solanastream
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -47,8 +50,8 @@ func casesServer(t testing.TB) string {
 	return ""
 }
 
-// play starts the server with a case, and returns its URL.
-func play(t testing.TB, server, file string) string {
+// play starts the server with a case, and returns its address and the certificate to trust.
+func play(t testing.TB, server, file string) (address, certificate string) {
 	command := exec.Command(server, file)
 	output, err := command.StdoutPipe()
 	if err != nil {
@@ -60,7 +63,7 @@ func play(t testing.TB, server, file string) string {
 	t.Cleanup(func() { _ = command.Process.Kill(); _ = command.Wait() })
 	lines := bufio.NewScanner(output)
 	lines.Scan()
-	var first struct{ Listening string }
+	var first struct{ Listening, Certificate string }
 	if err := json.Unmarshal(lines.Bytes(), &first); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +71,7 @@ func play(t testing.TB, server, file string) string {
 		for lines.Scan() {
 		}
 	}()
-	return "http://" + first.Listening
+	return first.Listening, first.Certificate
 }
 
 func addresses(count int) []string {
@@ -81,27 +84,78 @@ func addresses(count int) []string {
 
 func TestCases(t *testing.T) {
 	server := casesServer(t)
-	files, _ := filepath.Glob("../../bench/cases/geyser-*.json")
-	if len(files) < 8 {
+	files, _ := filepath.Glob("../../bench/cases/*.json")
+	if len(files) < 12 {
 		t.Fatalf("%d cases", len(files))
 	}
 	for _, file := range files {
-		t.Run(strings.TrimSuffix(filepath.Base(file), ".json"), func(t *testing.T) {
-			t.Parallel()
-			var wanted streamCase
-			text, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal(text, &wanted); err != nil {
-				t.Fatal(err)
-			}
-			playCase(t, play(t, server, file), wanted)
-		})
+		var wanted streamCase
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(text, &wanted); err != nil {
+			t.Fatal(err)
+		}
+		schemes := []string{"http"}
+		if wanted.Service == "shredstream" {
+			schemes = []string{"http", "quic"}
+		}
+		for _, scheme := range schemes {
+			t.Run(strings.TrimSuffix(filepath.Base(file), ".json")+"-"+scheme, func(t *testing.T) {
+				t.Parallel()
+				address, certificate := play(t, server, file)
+				if wanted.Service == "shredstream" {
+					playShreds(t, scheme+"://"+address, certificate, wanted)
+				} else {
+					playGeyser(t, scheme+"://"+address, wanted)
+				}
+			})
+		}
 	}
 }
 
-func playCase(t *testing.T, url string, wanted streamCase) {
+func playShreds(t *testing.T, url, certificate string, wanted streamCase) {
+	trusted := x509.NewCertPool()
+	trusted.AppendCertsFromPEM([]byte(certificate))
+	config := ShredsConfig{Endpoint: url, IdleTimeout: time.Second, TLS: &tls.Config{RootCAs: trusted}}
+	stream := subscribeShreds(t, config, ShredsFor(addresses(max(wanted.Addresses, 1))...))
+
+	missing := map[uint64]bool{}
+	for _, slots := range wanted.Result.Slots {
+		for slot := slots[0]; slot <= slots[1]; slot++ {
+			missing[slot] = true
+		}
+	}
+	missed := false
+	for len(missing) > 0 {
+		event, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("%v, and %d transactions are missing", err, len(missing))
+		}
+		missed = missed || event.UpdatesLost != nil
+		transaction := event.Transaction
+		if transaction == nil {
+			continue
+		}
+		decoded, err := transaction.Decode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slot := binary.LittleEndian.Uint64(transaction.Signature()); slot != transaction.Slot {
+			t.Fatalf("slot %d in the signature, and %d in the transaction", slot, transaction.Slot)
+		}
+		if transaction.Vote || !bytes.Equal(decoded.Signatures[0], transaction.Signature()) {
+			t.Fatalf("%+v", transaction)
+		}
+		delete(missing, transaction.Slot)
+	}
+	if missed != wanted.Result.Missed {
+		t.Fatalf("heard that transactions may be missing: %v", missed)
+	}
+}
+
+func playGeyser(t *testing.T, url string, wanted streamCase) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	request := &geyser.SubscribeRequest{
@@ -148,8 +202,8 @@ func playCase(t *testing.T, url string, wanted streamCase) {
 }
 
 func TestAWrongFilterEndsTheStreamAtOnce(t *testing.T) {
-	url := play(t, casesServer(t), "../../bench/cases/geyser-long-list.json")
-	stream, err := SubscribeGeyser(t.Context(), GeyserConfig{Endpoint: url}, transactions())
+	address, _ := play(t, casesServer(t), "../../bench/cases/geyser-long-list.json")
+	stream, err := SubscribeGeyser(t.Context(), GeyserConfig{Endpoint: "http://" + address}, transactions())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "solana-stream-sdk"
-version = "0.1.1"
-description = "Real-time Solana data for asyncio: transactions, accounts, slots and blocks over Geyser gRPC"
+version = "0.2.0"
+description = "Real-time Solana data for asyncio: transactions, accounts, slots and blocks over Geyser gRPC, and Shreds over QUIC and gRPC"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE.txt"]
 authors = [{ name = "ELSOUL LABO B.V." }]
-keywords = ["asyncio", "erpc", "geyser", "grpc", "solana", "streaming", "yellowstone"]
+keywords = ["asyncio", "erpc", "geyser", "grpc", "quic", "shreds", "solana", "streaming", "yellowstone"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Framework :: AsyncIO",
@@ -27,7 +27,9 @@ classifiers = [
 dependencies = ["grpcio>=1.67.1,<2", "protobuf>=6.31.1,<8"]
 
 [project.optional-dependencies]
+quic = ["aioquic>=1.9.3,<2"]
 dev = [
+  "solana-stream-sdk[quic]",
   "build>=1.2,<2",
   "mypy>=1.11,<3",
   "pytest>=8,<10",

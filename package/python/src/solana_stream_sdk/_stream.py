@@ -1,29 +1,26 @@
-"""A subscription that keeps going."""
+"""A Geyser subscription that keeps going."""
 
 import asyncio
 import time
-from collections import deque
 from collections.abc import Sequence
-from types import TracebackType
-from typing import Any, Self, TypeAlias
+from typing import Any, TypeAlias
 
 import grpc
 
 from ._connection import Connection, Watchdog, parse_endpoint
 from ._failure import Outcome, Retries, refused_position
 from ._requests import Requests
+from ._subscription import Subscription
 from ._tracker import Tracker
-from .events import Disconnected, GeyserError, UpdatesLost
+from .events import Disconnected, StreamError, UpdatesLost
 from .proto import geyser_pb2 as pb
+
+METHOD = "/geyser.Geyser/Subscribe"
 
 Event: TypeAlias = pb.SubscribeUpdate | Disconnected | UpdatesLost
 
-BUFFER_BYTES = 64 << 20
-"""How much may wait for the application, as bytes on the wire. When it is full the stream stops
-reading, and the server has to wait."""
 
-
-class GeyserStream:
+class GeyserStream(Subscription[Event]):
     """An open subscription. `subscribe_geyser` makes it."""
 
     def __init__(
@@ -36,6 +33,7 @@ class GeyserStream:
         max_retries: int | None = None,
         channel_options: Sequence[tuple[str, Any]] = (),
     ) -> None:
+        super().__init__()
         self._target, self._tls = parse_endpoint(endpoint)
         self._token = (x_token or "").strip() or None
         self._idle_timeout = idle_timeout
@@ -45,46 +43,6 @@ class GeyserStream:
         self._tracker = Tracker(request.from_slot if request.HasField("from_slot") else None)
         self._lost: UpdatesLost | None = None
 
-        self._task: asyncio.Task[None] | None = None
-        self._events: deque[tuple[Event, int]] = deque()
-        self._bytes = 0
-        self._filled = asyncio.Event()
-        self._emptied = asyncio.Event()
-        self._end: BaseException | None = None
-        self._closed = False
-
-    async def __aenter__(self) -> Self:
-        if self._task is not None:
-            raise RuntimeError("the stream was opened before; call subscribe_geyser again")
-        self._task = asyncio.create_task(self._run(), name="solana-stream-sdk geyser")
-        return self
-
-    async def __aexit__(
-        self,
-        kind: type[BaseException] | None,
-        error: BaseException | None,
-        trace: TracebackType | None,
-    ) -> None:
-        await self.close()
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> Event:
-        if self._task is None:
-            raise RuntimeError("open the stream first: async with subscribe_geyser(...) as stream")
-        while not self._events or self._closed:
-            if self._closed:
-                raise StopAsyncIteration
-            if self._end is not None:
-                raise self._end
-            self._filled.clear()
-            await self._filled.wait()
-        event, size = self._events.popleft()
-        self._bytes -= size
-        self._emptied.set()
-        return event
-
     def set_request(self, request: pb.SubscribeRequest) -> None:
         """Replaces the filters of the open stream, without a new connection.
 
@@ -92,27 +50,7 @@ class GeyserStream:
         """
         self._requests.set(request)
 
-    async def close(self) -> None:
-        """Ends the stream. `async with` does it for you."""
-        self._closed = True
-        self._filled.set()
-        self._events.clear()
-        if self._task is not None:
-            self._task.cancel()
-            await asyncio.wait([self._task])
-
-    async def _run(self) -> None:
-        try:
-            await self._connect_until_refused()
-        except asyncio.CancelledError:
-            raise
-        except BaseException as error:
-            # The application gets it after everything that arrived before.
-            self._end = error
-            self._filled.set()
-
     async def _connect_until_refused(self) -> None:
-        """Makes one connection after the other, until there is no point in another one."""
         tracker = self._tracker
         while True:
             sealed = tracker.sealed
@@ -140,9 +78,14 @@ class GeyserStream:
         """Reads one connection to its end."""
         requests = self._requests
         connection = Connection(
-            self._target, self._tls, self._token, self._options, requests.open(start)
+            METHOD,
+            self._target,
+            tls=self._tls,
+            token=self._token,
+            options=self._options,
+            requests=requests.open(start),
         )
-        silence = GeyserError(
+        silence = StreamError(
             grpc.StatusCode.DEADLINE_EXCEEDED,
             f"nothing received for {self._idle_timeout} s, not even a ping",
         )
@@ -156,7 +99,7 @@ class GeyserStream:
                     update = pb.SubscribeUpdate.FromString(data)
                     kind = update.WhichOneof("update_oneof")
                     # The time that the application takes to make room is no silence of the server.
-                    watchdog.paused = self._bytes >= BUFFER_BYTES
+                    watchdog.paused = self._full()
                     if self._lost is not None:
                         # Told now, and not at the cut. What the application loads must not be
                         # older than where the stream goes on.
@@ -169,20 +112,18 @@ class GeyserStream:
                         if self._tracker.observe(kind, update, requests.commitment):
                             await self._put(update, len(data))
                     watchdog.paused = False
-        except GeyserError as error:
+        except StreamError as error:
             return Outcome(error, started, accepted, requests.changed)
         finally:
             requests.close()
             await connection.close()
 
     async def _put(self, event: Event, size: int = 0) -> None:
-        """Adds an event for the application, once there is room for it."""
-        while self._bytes >= BUFFER_BYTES:
+        """Adds an event once there is room for it. Until then, the server has to wait."""
+        while self._full():
             self._emptied.clear()
             await self._emptied.wait()
-        self._events.append((event, size))
-        self._bytes += size
-        self._filled.set()
+        self._add(event, size)
 
 
 def subscribe_geyser(
@@ -202,7 +143,7 @@ def subscribe_geyser(
 
     An event is a `SubscribeUpdate`, a `Disconnected` or an `UpdatesLost`. The stream connects
     again after a cut or a silence and goes on where it stopped, so an update can come more than
-    once. It ends with a `GeyserError` when the server refuses the request.
+    once. It ends with a `StreamError` when the server refuses the request.
 
     Take your time with an event: the stream does not drop any. If you are slower than the updates
     for long, the server ends the connection, and the stream goes on where it was, or says that

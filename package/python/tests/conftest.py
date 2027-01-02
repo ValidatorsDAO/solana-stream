@@ -47,8 +47,9 @@ async def serve() -> AsyncIterator[Callable[[Script], Awaitable[str]]]:
 
 
 @pytest.fixture
-async def play() -> AsyncIterator[Callable[[Path], Awaitable[str]]]:
-    """Starts the server of bench/cases with a case, and returns its URL.
+async def play() -> AsyncIterator[Callable[[Path], Awaitable[tuple[str, bytes]]]]:
+    """Starts the server of bench/cases with a case, and returns its address and the certificate
+    that a client over QUIC has to trust.
 
     It is the program in STREAM_CASES, or the one of `cargo build -p stream-cases`.
     """
@@ -58,13 +59,14 @@ async def play() -> AsyncIterator[Callable[[Path], Awaitable[str]]]:
         pytest.skip("no case server: cargo build -p stream-cases")
     processes = []
 
-    async def start(case: Path) -> str:
+    async def start(case: Path) -> tuple[str, bytes]:
         process = await asyncio.create_subprocess_exec(
             server, str(case), stdout=asyncio.subprocess.PIPE
         )
         processes.append(process)
         assert process.stdout is not None
-        return "http://" + json.loads(await process.stdout.readline())["listening"]
+        first = json.loads(await process.stdout.readline())
+        return first["listening"], first["certificate"].encode()
 
     yield start
     for process in processes:
