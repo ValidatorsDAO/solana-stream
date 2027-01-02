@@ -9,6 +9,7 @@ import sys
 
 from solana_stream_sdk import (
     Disconnected,
+    ShredsStream,
     ShredsTransaction,
     StreamError,
     UpdatesLost,
@@ -42,9 +43,8 @@ async def on_transactions_lost() -> None:
     logging.warning("transactions may be missing")
 
 
-async def run() -> None:
-    endpoint, token = settings.load()
-    async with subscribe_shreds(endpoint, subscribe_request(), x_token=token) as stream:
+async def run(stream: ShredsStream) -> None:
+    async with stream:
         async for event in stream:
             match event:
                 case ShredsTransaction():
@@ -58,12 +58,18 @@ async def run() -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    logging.getLogger("quic").setLevel(logging.WARNING)
     try:
-        asyncio.run(run())
+        endpoint, token = settings.load()
+        stream = subscribe_shreds(endpoint, subscribe_request(), x_token=token)
+    except ValueError as error:
+        sys.exit(f"error: {error}")
+    try:
+        asyncio.run(run(stream))
     except KeyboardInterrupt:
         pass
-    except (StreamError, ValueError) as error:
-        # Connecting again would not help: the settings are wrong, or the server refuses.
+    except StreamError as error:
+        # The server refuses, so connecting again would not help.
         sys.exit(f"error: {error}")
 
 

@@ -9,6 +9,7 @@ import sys
 
 from solana_stream_sdk import (
     Disconnected,
+    GeyserStream,
     StreamError,
     SubscribeUpdate,
     UpdatesLost,
@@ -46,10 +47,9 @@ async def on_updates_lost() -> None:
     logging.warning("updates may be missing")
 
 
-async def run() -> None:
-    endpoint, token = settings.load()
+async def run(stream: GeyserStream) -> None:
     seen = Seen()
-    async with subscribe_geyser(endpoint, subscribe_request(), x_token=token) as stream:
+    async with stream:
         async for event in stream:
             match event:
                 case SubscribeUpdate(transaction=update) if event.HasField("transaction"):
@@ -67,11 +67,16 @@ async def run() -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:
-        asyncio.run(run())
+        endpoint, token = settings.load()
+        stream = subscribe_geyser(endpoint, subscribe_request(), x_token=token)
+    except ValueError as error:
+        sys.exit(f"error: {error}")
+    try:
+        asyncio.run(run(stream))
     except KeyboardInterrupt:
         pass
-    except (StreamError, ValueError) as error:
-        # Connecting again would not help: the settings are wrong, or the server refuses.
+    except StreamError as error:
+        # The server refuses, so connecting again would not help.
         sys.exit(f"error: {error}")
 
 
