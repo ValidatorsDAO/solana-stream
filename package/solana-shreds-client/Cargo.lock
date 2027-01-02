@@ -3331,7 +3331,6 @@ dependencies = [
 name = "solana-stream-sdk"
 version = "6.3.0"
 dependencies = [
- "bs58",
  "bytes",
  "dashmap",
  "futures",
