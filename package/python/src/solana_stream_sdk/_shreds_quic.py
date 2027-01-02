@@ -107,6 +107,8 @@ def parse_endpoint(endpoint: str) -> tuple[str, int]:
     try:
         parsed = urlsplit(endpoint.strip())
         host, port = parsed.hostname, parsed.port
+        # Looking up a name such as a..b raises this error too, but only once it connects.
+        (host or "").encode("idna")
     except ValueError:
         host = port = None
     if not host:

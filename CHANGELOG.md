@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Python SDK: a `quic://` endpoint whose host name cannot exist, such as `quic://a..b`, is a `ValueError` at once, as other wrong endpoints are. It came up as a `UnicodeError` when the stream connected.
 - The stream cases play the Shreds cases over QUIC too, with real transactions, and `shreds-limit` is new.
 - The starters `client/shreds-py` and `client/shreds-go` print the transactions of a program as the leader sends them out, over QUIC or gRPC. `bench/cases/starter.py --shreds` plays the Shreds cases to them.
 - The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.

@@ -274,6 +274,7 @@ async def test_an_unknown_certificate_is_not_trusted(shreds):
     [
         ("quic://", {}),
         ("quic://host:port", {}),
+        ("quic://secret..host", {}),
         ("quic://host/secret", {}),
         ("quic://host", {"x_token": "a" * 513}),
         ("quic://host", {"request": shreds_for(["a" * 44] * 2000)}),
