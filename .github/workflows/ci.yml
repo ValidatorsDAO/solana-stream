@@ -370,13 +370,13 @@ jobs:
       - name: Make the case server executable
         if: matrix.os != 'windows-latest'
         run: chmod +x target/debug/stream-cases
-      - name: Install the package and the starter
-        run: pip install -e 'package/python[dev]' -r client/geyser-py/requirements.txt ${{ matrix.oldest }}
+      - name: Install the package and the starters
+        run: pip install -e 'package/python[dev]' -r client/geyser-py/requirements.txt -r client/shreds-py/requirements.txt ${{ matrix.oldest }}
       - name: Lint and types
         if: matrix.python == '3.14' && matrix.os == 'ubuntu-latest'
         run: |
-          ruff check package/python client/geyser-py
-          ruff format --check package/python client/geyser-py
+          ruff check package/python client/geyser-py client/shreds-py
+          ruff format --check package/python client/geyser-py client/shreds-py
           ruff check --config package/python/pyproject.toml bench
           ruff format --check --config package/python/pyproject.toml bench
           (cd package/python && mypy)
@@ -389,9 +389,11 @@ jobs:
       - run: python -m pytest
         working-directory: client/geyser-py
       # The starter is stopped with Ctrl+C, which one process cannot send to another on Windows.
-      - name: Play the cases to the starter
+      - name: Play the cases to the starters
         if: matrix.os != 'windows-latest'
-        run: python bench/cases/starter.py python client/geyser-py/main.py
+        run: |
+          python bench/cases/starter.py python client/geyser-py/main.py
+          python bench/cases/starter.py --shreds python client/shreds-py/main.py
 
   python-package:
     name: Python package, installed from the wheel
@@ -438,7 +440,7 @@ jobs:
         run: chmod +x target/debug/stream-cases
       - name: Format
         if: matrix.os == 'ubuntu-latest'
-        run: test -z "$(gofmt -l package/go client/geyser-go | tee /dev/stderr)"
+        run: test -z "$(gofmt -l package/go client/geyser-go client/shreds-go | tee /dev/stderr)"
       - name: Test, with the shared cases where their server runs
         working-directory: package/go
         run: |
@@ -458,15 +460,16 @@ jobs:
         env:
           GOWORK: 'off'
         run: go mod tidy -diff
-      - name: Test and build the starter
-        working-directory: client/geyser-go
+      - name: Test and build the starters
         run: |
-          go vet ./...
-          go test ./...
-          go build
-      - name: Play the cases to the starter
+          for starter in geyser-go shreds-go; do
+            (cd "client/$starter" && go vet ./... && go test ./... && go build)
+          done
+      - name: Play the cases to the starters
         if: matrix.os != 'windows-latest'
-        run: python3 bench/cases/starter.py client/geyser-go/geyser-go
+        run: |
+          python3 bench/cases/starter.py client/geyser-go/geyser-go
+          python3 bench/cases/starter.py --shreds client/shreds-go/shreds-go
 
   geyser-messages:
     name: Python and Go message types match the proto files

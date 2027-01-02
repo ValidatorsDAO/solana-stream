@@ -2,10 +2,8 @@
 
 ## Unreleased
 
-- **Shreds in Python and Go.** `subscribe_shreds` and `SubscribeShreds` bring transactions as the leader sends them out, over Shreds QUIC (`quic://`) and Shreds gRPC (`http://`, `https://`). They connect again after a cut, and say when transactions may be missing. Python needs `solana-stream-sdk[quic]` for QUIC. [Python](package/python/README.md#shreds) · [Go](package/go/README.md#shreds)
-- `decode_transaction` of the Python SDK and `DecodeTransaction` of the Go SDK read the accounts and the instructions of a transaction: legacy, version 0 and version 1. They agree with `decodeTransaction` of the TypeScript SDK on 64 mainnet transactions and on 60,000 damaged copies of them.
-- The error of the Python SDK is called `StreamError`, because Shreds have it too. `GeyserError` is the same class and keeps working.
 - The stream cases play the Shreds cases over QUIC too, with real transactions, and `shreds-limit` is new.
+- The starters `client/shreds-py` and `client/shreds-go` print the transactions of a program as the leader sends them out, over QUIC or gRPC. `bench/cases/starter.py --shreds` plays the Shreds cases to them.
 - The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.
 - [Languages](docs/languages.md) and [Geyser basics](docs/geyser-basics.md) are new. They are for developers who know Python, Go or TypeScript and are new to Solana.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.1 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
@@ -28,6 +26,17 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
+
+## Python SDK 0.2.0 and Go SDK 0.2.0 - 2027-01-02
+
+Published from commit `7e1be641`. Programs for 0.1 run without a change.
+
+- **Shreds in Python and Go.** `subscribe_shreds` and `SubscribeShreds` bring transactions as the leader sends them out, over Shreds QUIC (`quic://`) and Shreds gRPC (`http://`, `https://`). They connect again after a cut, and say when transactions may be missing. Python needs `solana-stream-sdk[quic]` for QUIC. [Python](package/python/README.md#shreds) · [Go](package/go/README.md#shreds)
+- `decode_transaction` of the Python SDK and `DecodeTransaction` of the Go SDK read the accounts and the instructions of a transaction: legacy, version 0 and version 1. They agree with `decodeTransaction` of the TypeScript SDK on 64 mainnet transactions and on 60,000 damaged copies of them.
+- The error of the Python SDK is called `StreamError`, because Shreds have it too. `GeyserError` is the same class and keeps working.
+
+- **Python:** [package](https://pypi.org/project/solana-stream-sdk/0.2.0/). The wheel has SHA-256 `809e9708183c2baaf0ffb0afdc62ca45759247d7f4b9794481648d255ce327ad` and the source archive `135fae0310234308f8b6151c0e668cddde59a8b9891c5eef7da4e362c336d4f7`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53301812567)
+- **Go:** [module](https://pkg.go.dev/github.com/ValidatorsDAO/solana-stream/package/go@v0.2.0), the tag `package/go/v0.2.0`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53302339161)
 
 ## Python and Go SDKs 0.1.1, TypeScript SDK 4.6.1 and Rust SDK 6.3.1 - 2027-01-02
 

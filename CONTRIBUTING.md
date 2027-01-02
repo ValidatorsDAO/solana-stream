@@ -29,14 +29,18 @@ For the Python and Go packages and their starters. The tests play `bench/cases` 
 ```bash
 cargo build -p stream-cases
 
-pip install -e 'package/python[dev]' -r client/geyser-py/requirements.txt
+pip install -e 'package/python[dev]' -r client/geyser-py/requirements.txt -r client/shreds-py/requirements.txt
 (cd package/python && ruff check . && ruff format --check . && mypy && python -m pytest)
 (cd client/geyser-py && ruff check . && ruff format --check . && python -m pytest)
+(cd client/shreds-py && ruff check . && ruff format --check .)
 python bench/cases/starter.py python client/geyser-py/main.py
+python bench/cases/starter.py --shreds python client/shreds-py/main.py
 
 (cd package/go && gofmt -l . && go vet ./... && go test -race ./...)
 (cd client/geyser-go && gofmt -l . && go vet ./... && go test ./... && go build)
+(cd client/shreds-go && gofmt -l . && go vet ./... && go build)
 python bench/cases/starter.py client/geyser-go/geyser-go
+python bench/cases/starter.py --shreds client/shreds-go/shreds-go
 ```
 
 `scripts/generate-messages.sh` makes the message types of both, from `proto/yellowstone` and from the Shreds proto file of the Rust SDK. When `yellowstone-grpc-proto` moves to a new version, copy its proto files there and run it. `--check` says whether something is out of date.

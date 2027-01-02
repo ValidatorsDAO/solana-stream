@@ -6,7 +6,7 @@ Real-time Solana data for `asyncio`: transactions, accounts, slots and blocks fr
 - **It drops nothing from Geyser.** If your code is slower than the updates, the stream waits for it.
 - **It is plain Python.** `pip` installs it without a compiler, and all of it is typed.
 
-New to Solana? [Geyser basics](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/geyser-basics.md) explains the few words you need. To start from a program that runs, take the [starter](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/geyser-py).
+New to Solana? [Geyser basics](https://github.com/ValidatorsDAO/solana-stream/blob/main/docs/geyser-basics.md) explains the few words you need. To start from a program that runs, take the starter for [Geyser](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/geyser-py) or for [Shreds](https://github.com/ValidatorsDAO/solana-stream/tree/main/client/shreds-py).
 
 ## Install
 

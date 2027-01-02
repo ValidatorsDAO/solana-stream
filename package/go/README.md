@@ -6,7 +6,7 @@ Real-time Solana data for Go: transactions, accounts, slots and blocks from a Ye
 - **It drops nothing from Geyser.** If your code is slower than the updates, the stream waits for it.
 - **It is plain Go.** There is no cgo, so `go get` is enough and cross-compiling works as always.
 
-New to Solana? [Geyser basics](../../docs/geyser-basics.md) explains the few words you need. To start from a program that runs, take the [starter](../../client/geyser-go/README.md).
+New to Solana? [Geyser basics](../../docs/geyser-basics.md) explains the few words you need. To start from a program that runs, take the starter for [Geyser](../../client/geyser-go/README.md) or for [Shreds](../../client/shreds-go/README.md).
 
 ## Install
 

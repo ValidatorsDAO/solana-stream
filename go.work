@@ -1,10 +1,11 @@
-// The starter uses the SDK of this repository here, and the published one everywhere else.
+// The starters use the SDK of this repository here, and the published one everywhere else.
 go 1.26.0
 
 use (
 	./client/geyser-go
+	./client/shreds-go
 	./package/go
 )
 
-// Without this, Go asks the network for the version that the starter names.
-replace github.com/ValidatorsDAO/solana-stream/package/go v0.1.1 => ./package/go
+// Without this, Go asks the network for the versions that the starters name.
+replace github.com/ValidatorsDAO/solana-stream/package/go v0.2.0 => ./package/go
