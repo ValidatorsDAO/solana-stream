@@ -140,8 +140,7 @@ impl ShredsQuicTransaction {
     /// Returns the primary transaction signature encoded in base58.
     #[must_use]
     pub fn signature_bs58(&self) -> Option<String> {
-        self.first_signature()
-            .map(|sig| bs58::encode(sig).into_string())
+        self.signature().map(|signature| signature.to_string())
     }
 
     /// Deserializes `raw_tx` into an Agave 4.5 [`VersionedTransaction`] (`Legacy`, `V0`, or `V1`).

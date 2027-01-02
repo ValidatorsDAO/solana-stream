@@ -55,7 +55,6 @@ yellowstone-grpc-client = { workspace = true }
 yellowstone-grpc-proto = { workspace = true }
 dashmap = { workspace = true }
 bytes = { workspace = true }
-bs58 = { workspace = true }
 solana-entry = { workspace = true }
 solana-hash = { workspace = true, optional = true }
 solana-message = { workspace = true }
