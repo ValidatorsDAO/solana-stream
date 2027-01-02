@@ -6,10 +6,11 @@ Each file describes what a server does to a client, and what the application sho
 cargo run -p stream-cases -- bench/cases/geyser-cut.json 127.0.0.1:10000
 ```
 
-`starter.py` does that for a starter: it starts the program, reads the signatures it prints and compares.
+`starter.py` does that for a starter: it starts the program, reads the signatures it prints and compares. With `--shreds` it plays the Shreds cases, over gRPC and over QUIC.
 
 ```bash
 python bench/cases/starter.py python client/geyser-py/main.py
+python bench/cases/starter.py --shreds python client/shreds-py/main.py
 ```
 
 The server prints a JSON line with its address, and one for each subscription: its number, the `from_slot` it asked for and how many addresses its filters have. It counts the subscriptions of all connections together, so start it again for each run. A Shreds case is there over gRPC and over QUIC, at the TCP and the UDP port of the address. For QUIC, trust the `certificate` in the first line.
