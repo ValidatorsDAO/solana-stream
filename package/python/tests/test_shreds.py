@@ -143,21 +143,19 @@ async def test_shreds_say_when_transactions_are_missing(shreds):
 
 
 async def test_a_server_may_send_hundreds_of_large_transactions_at_once(shreds):
-    """A server drops what the client does not let it send, and nothing tells the client."""
-    waiting = []
+    streams, waiting = range(3, 4003, 4), []
 
     async def script(_, __, quic, transmit):
         quic.send_stream_data(0, answer(), end_stream=True)
-        for slot in range(1000):
-            stream = quic.get_next_available_stream_id(is_unidirectional=True)
-            quic.send_stream_data(stream, frame(slot, bytes(2000)), end_stream=True)
-            waiting.append(quic._streams[stream].is_blocked)
+        for stream in streams:
+            quic.send_stream_data(stream, frame(stream, bytes(2000)), end_stream=True)
+            waiting.append(quic._streams[stream].is_blocked)  # A server may drop these.
         transmit()
 
     url, trusted = await shreds(script)
     async with asyncio.timeout(10), subscribe_shreds(url, root_certificates=trusted) as stream:
-        slots = {(await anext(stream)).slot for _ in range(1000)}
-    assert slots == set(range(1000)) and not any(waiting)
+        assert {(await anext(stream)).slot for _ in streams} == set(streams)
+    assert not any(waiting)
 
 
 async def test_a_slow_application_hears_that_shreds_are_missing(monkeypatch):
@@ -302,10 +300,6 @@ def test_a_wrong_shreds_config_is_an_error_at_once(endpoint, options):
     with pytest.raises(ValueError) as error:
         subscribe_shreds(endpoint, **options)
     assert "secret" not in str(error.value)
-
-
-def test_an_international_host_name_is_the_one_that_dns_knows():
-    assert _shreds_quic.parse_endpoint("quic://münchen.example") == ("xn--mnchen-3ya.example", 443)
 
 
 def test_an_endpoint_without_a_scheme_is_told_the_schemes():

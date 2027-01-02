@@ -12,6 +12,7 @@ from solana_stream_sdk import (
     SubscribeRequest,
     SubscribeUpdate,
     UpdatesLost,
+    _shreds_quic,
     _subscription,
     subscribe_geyser,
 )
@@ -205,6 +206,7 @@ def test_endpoints():
     assert parse_endpoint(" http://example.com/ ") == ("example.com:80", False)
     assert parse_endpoint("https://example.com") == ("example.com:443", True)
     assert parse_endpoint("https://[::1]:2") == ("[::1]:2", True)
+    assert _shreds_quic.parse_endpoint("quic://münchen.de") == ("xn--mnchen-3ya.de", 443)
     for wrong in (
         "",
         "example.com:443",
