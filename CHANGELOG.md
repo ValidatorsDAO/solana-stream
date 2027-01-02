@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `stream-cases` takes a port whose number is free for UDP too. It ended at once when another program had that one, and a test of the Python SDK failed in CI.
 - The stream cases play the Shreds cases over QUIC too, with real transactions, and `shreds-limit` is new.
 - The starters `client/shreds-py` and `client/shreds-go` print the transactions of a program as the leader sends them out, over QUIC or gRPC. `bench/cases/starter.py --shreds` plays the Shreds cases to them.
 - The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.
@@ -26,6 +27,15 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
+
+## Python SDK 0.2.1 - 2027-01-02
+
+Update if you receive Shreds QUIC in Python. Programs for 0.2.0 run without a change.
+
+- Large transactions that arrive together are no longer lost over Shreds QUIC. Each one larger than about 1,400 bytes comes in a QUIC stream of its own. The client let the server open 128 at once, and the server drops what is beyond that without a word. It is 1,024 now, as in the Go, Rust and TypeScript SDKs. In 180 slots of Pump.fun transactions from mainnet, 0.2.0 missed 1,126 of 43,425 that the Go SDK received at the same time. In the next test, with 178 slots, 0.2.1 missed none of 47,326.
+- A `quic://` endpoint whose host name cannot exist, such as `quic://a..b`, is a `ValueError` at once, as other wrong endpoints are. International host names work.
+
+The package is on [PyPI](https://pypi.org/project/solana-stream-sdk/0.2.1/).
 
 ## Python SDK 0.2.0 and Go SDK 0.2.0 - 2027-01-02
 

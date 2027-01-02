@@ -44,6 +44,10 @@ SOCKET_BYTES = 8 << 20
 """How much may wait in the socket while the application runs. Linux gives no more than
 net.core.rmem_max."""
 
+LARGE_TRANSACTIONS = 1024
+"""How many of them may be on their way at once. A server drops what it cannot send, and a block
+can bring hundreds together. aioquic allows 128."""
+
 MAX_TOKEN_BYTES = 512
 MAX_FILTER_BYTES = 48 << 10
 MAX_TRANSACTION_BYTES = 16 << 10
@@ -106,9 +110,10 @@ def parse_endpoint(endpoint: str) -> tuple[str, int]:
     """An error does not repeat the endpoint, because some have a token in them."""
     try:
         parsed = urlsplit(endpoint.strip())
-        host, port = parsed.hostname, parsed.port
+        # A name such as a..b raises this error too. Otherwise it would come up in the connection.
+        host, port = (parsed.hostname or "").encode("idna").decode(), parsed.port
     except ValueError:
-        host = port = None
+        host, port = "", None
     if not host:
         raise ValueError("the endpoint must be a URL such as quic://host")
     if parsed.path.strip("/") or parsed.query or parsed.fragment or parsed.username is not None:
@@ -142,6 +147,9 @@ class Client(QuicConnectionProtocol):
         self._control = -1
         self._parts: defaultdict[int, bytearray] = defaultdict(bytearray)
         """What arrived of each QUIC stream that is not complete."""
+        # aioquic has no setting for it, and tells the server when it connects, after this.
+        streams = self.quic_connection._local_max_streams_uni
+        streams.value = streams.sent = LARGE_TRANSACTIONS
 
     async def keep_alive(self) -> None:
         """Waits for the end of the connection, and raises why it ended."""

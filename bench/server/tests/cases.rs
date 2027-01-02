@@ -15,9 +15,9 @@ use solana_stream_sdk::{
 };
 use stream_cases::{
     case::{Case, End, Service},
-    play, TRANSACTIONS,
+    listen, play, TRANSACTIONS,
 };
-use tokio::{net::TcpListener, sync::mpsc, time::timeout};
+use tokio::{sync::mpsc, time::timeout};
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Code, Status, Streaming};
 
@@ -44,7 +44,7 @@ fn case(name: &str) -> Case {
 }
 
 async fn serve(case: &Case) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = listen("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(play(case.clone(), listener));
     url

@@ -142,6 +142,22 @@ async def test_shreds_say_when_transactions_are_missing(shreds):
     assert seen[3:] == [lost, ShredsTransaction(4, 2, 3, False, b"\0")]
 
 
+async def test_a_server_may_send_hundreds_of_large_transactions_at_once(shreds):
+    streams, waiting = range(3, 4003, 4), []
+
+    async def script(_, __, quic, transmit):
+        quic.send_stream_data(0, answer(), end_stream=True)
+        for stream in streams:
+            quic.send_stream_data(stream, frame(stream, bytes(2000)), end_stream=True)
+            waiting.append(quic._streams[stream].is_blocked)  # A server may drop these.
+        transmit()
+
+    url, trusted = await shreds(script)
+    async with asyncio.timeout(10), subscribe_shreds(url, root_certificates=trusted) as stream:
+        assert {(await anext(stream)).slot for _ in streams} == set(streams)
+    assert not any(waiting)
+
+
 async def test_a_slow_application_hears_that_shreds_are_missing(monkeypatch):
     monkeypatch.setattr(_subscription, "BUFFER_BYTES", 2)
     stream = subscribe_shreds("http://host")
@@ -274,6 +290,7 @@ async def test_an_unknown_certificate_is_not_trusted(shreds):
     [
         ("quic://", {}),
         ("quic://host:port", {}),
+        ("quic://secret..host", {}),
         ("quic://host/secret", {}),
         ("quic://host", {"x_token": "a" * 513}),
         ("quic://host", {"request": shreds_for(["a" * 44] * 2000)}),
