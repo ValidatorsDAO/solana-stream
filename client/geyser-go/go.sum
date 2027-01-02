@@ -1,3 +1,5 @@
+github.com/ValidatorsDAO/solana-stream/package/go v0.2.0 h1:wXrFNTEw3m1yHwCS4Qe6sb3Y2uncEQxJ4j0COkmbIgU=
+github.com/ValidatorsDAO/solana-stream/package/go v0.2.0/go.mod h1:Xg23MwR9FFWiriKv7Z7ED1pI5I+v2a/SohwW1Em5PDY=
 github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek=
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
