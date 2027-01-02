@@ -1,6 +1,6 @@
 [package]
 name = "geyser-rs-temp-release"
-version = "6.3.0"
+version = "6.3.1"
 description = "Rust client for Solana Geyser streaming"
 homepage = "https://elsoul.nl/"
 edition = "2021"
@@ -23,7 +23,7 @@ futures = "0.3.31"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_jsonc = "1"
-solana-stream-sdk = "6.3.0"
+solana-stream-sdk = "6.3.1"
 solana-rpc-client = { version = "=4.5.2", features = ["agave-unstable-api"] }
 solana-signature = "3.5.2"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros"] }

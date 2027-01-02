@@ -3,7 +3,7 @@ module geyser-go
 go 1.26.0
 
 require (
-	github.com/ValidatorsDAO/solana-stream/package/go v0.1.0
+	github.com/ValidatorsDAO/solana-stream/package/go v0.1.1
 	github.com/joho/godotenv v1.5.1
 	google.golang.org/protobuf v1.36.12
 )

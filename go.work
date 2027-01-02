@@ -7,4 +7,4 @@ use (
 )
 
 // Without this, Go asks the network for the version that the starter names.
-replace github.com/ValidatorsDAO/solana-stream/package/go v0.1.0 => ./package/go
+replace github.com/ValidatorsDAO/solana-stream/package/go v0.1.1 => ./package/go

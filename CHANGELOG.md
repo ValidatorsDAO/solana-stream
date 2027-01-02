@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- `Base58` of the Go SDK and `base58` of the Python SDK are faster and return the same text. On a Ryzen 9 5950X, a signature takes 0.35 µs instead of 4.6 µs in Go 1.26, and 4.7 µs instead of 8.7 µs in Python 3.14.
 - The starters `client/geyser-py` and `client/geyser-go` print the transactions of a program and handle each once. `bench/cases/starter.py` plays the cases to a starter in any language.
 - [Languages](docs/languages.md) and [Geyser basics](docs/geyser-basics.md) are new. They are for developers who know Python, Go or TypeScript and are new to Solana.
 - The Rust starters `geyser-rs`, `shreds-rs`, `shreds-udp-rs` and `trade-app` move to the published SDK 6.3.0 and need Rust 1.99.1 or later. If you copied `geyser-rs` or `shreds-rs` before and raise the SDK to 6, raise `solana-rpc-client` to `=4.5.2` too: with the old pin, Cargo finds no version that fits.
@@ -25,7 +24,18 @@
 - Updated npm dependency resolutions and the standalone trade starter's security floors.
 - `temp-release/shreds-udp-rs` (served by `slv bot init`) moved to the published SDK 5.0.0 in November: its `Cargo.toml` drops `solana-ledger` and the rust-rocksdb `[patch.crates-io]`, and its README says that the sample's receive loops do not check leader signatures and where to add the check. The starters' CI job no longer installs libclang and runs the udp dependency gate on the SDK's part of this starter's graph, resolved from the published crate.
 - The Rust starters `geyser-rs`, `shreds-rs` and `trade-app` moved to the published SDK 5.0.0 in November (`trade-app` keeps its own version, 1.0.0). `geyser-rs` takes the 16 MiB gRPC windows from the SDK's `tune_geyser_grpc_builder` instead of its own copy; `shreds-rs` gets them from `ShredstreamClient::connect`. `shreds-udp-rs` no longer declares `futures`, `solana-entry`, `solana-rpc-client` and `solana-transaction`, and `shreds-rs` no longer declares `solana-entry`: their source does not use them. (`geyser-rs` and `shreds-rs` use `solana-rpc-client` themselves and kept it at `=4.4.1`, the version SDK 5.0.0 pins.)
+
+## Python and Go SDKs 0.1.1, TypeScript SDK 4.6.1 and Rust SDK 6.3.1 - 2027-01-02
+
+Published from commit `efba85dc`. The APIs are the same as before.
+
+- `Base58` of the Go SDK and `base58` of the Python SDK are faster and return the same text. On a Ryzen 9 5950X, a signature takes 0.35 µs instead of 4.6 µs in Go 1.26, and 4.7 µs instead of 8.7 µs in Python 3.14.
 - `bs58.encode` of the TypeScript SDK and `signature_bs58()` of the Rust SDK are faster and return the same text. On a Ryzen 9 5950X, a signature takes 2.5 µs instead of 10.3 µs in Node.js 24, and 0.22 µs instead of 4.2 µs in Rust. The Rust SDK no longer depends on `bs58`.
+
+- **Python:** [package](https://pypi.org/project/solana-stream-sdk/0.1.1/). The wheel has SHA-256 `0dc81c6e72a7fdd4d9fce3e7d637700e390a27f1ab6d8013500980f0643086c3` and the source archive `202352c63e48ad795c8d49fdab384b39d8e615ac40280f042bff745bb4c11fc2`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53293440685)
+- **Go:** [module](https://pkg.go.dev/github.com/ValidatorsDAO/solana-stream/package/go@v0.1.1), the tag `package/go/v0.1.1`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53293514584)
+- **TypeScript:** [package](https://www.npmjs.com/package/@validators-dao/solana-stream-sdk/v/4.6.1), with a provenance statement. The registry tarball has SHA-256 `ca59674a762969c7f0f2c13bd2b25399ebf89cb244f35df0c2631faaa5e35be2`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53289838216)
+- **Rust:** [crate](https://crates.io/crates/solana-stream-sdk/6.3.1). The registry archive has SHA-256 `905378a35495099de91235684ce0410a632109de377ab43d42c4b20a2c193622`. [Release workflow](https://github.com/ValidatorsDAO/solana-stream/actions/runs/53289821980)
 
 ## Python SDK 0.1.0 and Go SDK 0.1.0 - 2026-12-31
 
