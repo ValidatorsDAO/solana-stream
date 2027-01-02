@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -118,11 +119,15 @@ func SubscribeShreds(ctx context.Context, config ShredsConfig, request *shredstr
 		request = proto.CloneOf(request)
 	}
 	var err error
-	if strings.HasPrefix(strings.TrimSpace(config.Endpoint), "quic://") {
+	scheme, _, _ := strings.Cut(strings.TrimSpace(config.Endpoint), "://")
+	switch strings.ToLower(scheme) {
+	case "quic":
 		stream.connect, err = shredsOverQUIC(config, request)
-	} else {
+	case "http", "https":
 		stream.connect, err = shredsOverGRPC(config, request)
 		stream.idle = cmp.Or(stream.idle, defaultIdleTimeout)
+	default:
+		err = errors.New("the endpoint must be a URL: quic://host for Shreds QUIC, and http://host:port or https://host for Shreds gRPC")
 	}
 	if err != nil {
 		return nil, err

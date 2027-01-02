@@ -92,7 +92,7 @@ async with subscribe_shreds("quic://your-endpoint", shreds_for([USDC])) as strea
                 print("transactions may be missing")
 ```
 
-- **`quic://` is Shreds QUIC.** Each transaction comes on its own, so none waits behind another. One that gets lost on the way is not sent again, and nobody can tell you.
+- **`quic://` is Shreds QUIC.** If your provider writes the address as `host:443`, put `quic://` in front. Each transaction comes on its own, so none waits behind another. One that gets lost on the way is not sent again, and nobody can tell you.
 - **`http://` and `https://` are Shreds gRPC.** Nothing gets lost while the connection lasts, but a lost packet holds up all that follow it. It works without `[quic]`.
 - **`event.decode()`** gives the accounts and the instructions, for the legacy format and the versions 0 and 1. `event.raw` is the transaction as it is on the wire.
 - **There is no replay.** `UpdatesLost` comes after every cut. It also comes when 64 MiB wait for your code and the SDK has to leave something out, because the server does not wait.

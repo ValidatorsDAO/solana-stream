@@ -83,10 +83,16 @@ class ShredsStream(Subscription[ShredsEvent]):
         self._token = (x_token or "").strip() or None
         self._root_certificates = root_certificates
         self._retries = Retries(max_retries)
-        if endpoint.strip().startswith("quic:"):
+        scheme = endpoint.strip().partition("://")[0].lower()
+        if scheme == "quic":
             from ._shreds_quic import reader
 
             self._read = reader(self, endpoint, self._token, request, root_certificates)
+        elif scheme not in ("http", "https"):
+            raise ValueError(
+                "the endpoint must be a URL: quic://host for Shreds QUIC, and http://host:port or "
+                "https://host for Shreds gRPC"
+            )
         else:
             self._target, self._tls = parse_endpoint(endpoint)
             self._read = self._read_grpc

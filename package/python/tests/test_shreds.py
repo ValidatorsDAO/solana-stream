@@ -184,7 +184,6 @@ async def test_an_unknown_certificate_is_not_trusted(shreds):
 @pytest.mark.parametrize(
     "endpoint, options",
     [
-        ("shreds.example.com", {}),
         ("quic://", {}),
         ("quic://host:port", {}),
         ("quic://host/secret", {}),
@@ -196,6 +195,12 @@ def test_a_wrong_shreds_config_is_an_error_at_once(endpoint, options):
     with pytest.raises(ValueError) as error:
         subscribe_shreds(endpoint, **options)
     assert "secret" not in str(error.value)
+
+
+def test_an_endpoint_without_a_scheme_is_told_the_schemes():
+    # A provider may write the address of Shreds QUIC like this.
+    with pytest.raises(ValueError, match="quic://host for Shreds QUIC"):
+        subscribe_shreds("shreds.example.com:443")
 
 
 def test_without_the_extra_the_error_says_what_to_install():

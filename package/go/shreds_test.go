@@ -236,7 +236,6 @@ func TestAWrongShredsConfigIsAnErrorAtOnce(t *testing.T) {
 		config  ShredsConfig
 		request *shredstream.SubscribeEntriesRequest
 	}{
-		{config: ShredsConfig{Endpoint: "shreds.example.com"}},
 		{config: ShredsConfig{Endpoint: "quic://"}},
 		{config: ShredsConfig{Endpoint: "quic://host/secret"}},
 		{config: ShredsConfig{Endpoint: "quic://host", XToken: strings.Repeat("a", 513)}},
@@ -245,5 +244,10 @@ func TestAWrongShredsConfigIsAnErrorAtOnce(t *testing.T) {
 		if _, err := SubscribeShreds(t.Context(), wrong.config, wrong.request); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s: %v", wrong.config.Endpoint, err)
 		}
+	}
+	// A provider may write the address of Shreds QUIC like this.
+	_, err := SubscribeShreds(t.Context(), ShredsConfig{Endpoint: "shreds.example.com:443"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "quic://host for Shreds QUIC") {
+		t.Error(err)
 	}
 }
